@@ -240,8 +240,8 @@ function createWindow(show = true) {
       window.hide();
     }
   });
-  window.webContents.on('render-process-gone', () => { menuBar?.setScreenSharing(false); screenViewerWindow?.close(); });
-  window.on('closed', () => { screenViewerWindow?.close(); menuBar?.setScreenSharing(false); screenPreview = undefined; window = undefined; selectedFiles = []; activeSend?.abort(); });
+  window.webContents.on('render-process-gone', () => { menuBar?.setScreenSharing(false); screenViewerWindow?.reset(); });
+  window.on('closed', () => { screenViewerWindow?.reset(); menuBar?.setScreenSharing(false); screenPreview = undefined; window = undefined; selectedFiles = []; activeSend?.abort(); });
   return window.loadFile(index);
 }
 
@@ -347,7 +347,7 @@ if (!app.requestSingleInstanceLock()) {
       assertTrustedFrame(event);
       if (!screenPreview || typeof active !== 'boolean') return;
       menuBar?.setScreenSharing(active);
-      if (!active) screenViewerWindow.close();
+      if (!active) screenViewerWindow.reset();
     });
     ipcMain.handle('lanvory:open-screen-viewer', (event, id) => {
       assertTrustedFrame(event);

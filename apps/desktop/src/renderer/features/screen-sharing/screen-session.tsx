@@ -1,3 +1,8 @@
+import {
+  encodeScreenRegion,
+  sampleScreen,
+  type RegionSample,
+} from './screen-region';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { Unplug } from 'lucide-react';
 import { z } from 'zod';
@@ -13,6 +18,8 @@ const uhdFormat = 'jpeg/3';
 const frameInterval = 83;
 const liveFrameInterval = 1000 / 30;
 const detailFrameInterval = 1000 / 24;
+const highDetailFrameInterval = 1000 / 18;
+const minimumLiveFrameInterval = 1000 / 12;
 const base64Bytes: Uint8ArrayConstructor & {
   fromBase64?: (frame: string) => Uint8Array<ArrayBuffer>;
 } = Uint8Array;
@@ -25,42 +32,53 @@ const legacyProfiles = [
 ];
 const hdProfiles = [
   { width: 1920, quality: 0.88 },
+  { width: 1920, quality: 0.72 },
   { width: 1600, quality: 0.85 },
   { width: 1280, quality: 0.82 },
-  { width: 960, quality: 0.76 },
-  ...legacyProfiles.slice(1),
+  { width: 1280, quality: 0.64 },
+];
+const hdOversizeProfiles = [
+  { width: 1280, quality: 0.46 },
+  { width: 960, quality: 0.56 },
+  { width: 960, quality: 0.32 },
 ];
 const uhdProfiles = [
   { width: 3840, quality: 1 },
   { width: 3840, quality: 0.94 },
   { width: 3840, quality: 0.86 },
   { width: 3200, quality: 0.9 },
+  { width: 3200, quality: 0.83 },
   { width: 2560, quality: 0.97 },
   { width: 2560, quality: 0.92 },
   { width: 2560, quality: 0.84 },
   { width: 1920, quality: 0.96 },
   { width: 1920, quality: 0.85 },
-  { width: 1600, quality: 0.88 },
-  ...hdProfiles.slice(2),
+  { width: 1920, quality: 0.72 },
 ];
-const initialUHDLevel = uhdProfiles.findIndex(
-  ({ width, quality }) => width === 2560 && quality === 0.92,
-);
+const uhdOversizeProfiles = [
+  { width: 1920, quality: 0.56 },
+  { width: 1600, quality: 0.72 },
+  { width: 1280, quality: 0.48 },
+];
+const initialUHDLevel = uhdProfiles.findIndex(({ width }) => width === 3200);
 const qualityModes = {
   [format]: {
     profiles: legacyProfiles,
+    oversizeProfiles: [],
     maxBytes: 42 * 1024,
     maxHeight: 900,
     slowFrame: 130,
   },
   [hdFormat]: {
     profiles: hdProfiles,
+    oversizeProfiles: hdOversizeProfiles,
     maxBytes: 160 * 1024,
     maxHeight: 1440,
     slowFrame: 180,
   },
   [uhdFormat]: {
     profiles: uhdProfiles,
+    oversizeProfiles: uhdOversizeProfiles,
     maxBytes: uhdFrameBytes,
     maxHeight: 2160,
     slowFrame: 180,
@@ -74,7 +92,21 @@ const invitation = z.object({
   hd: z.boolean().optional(),
   uhd: z.boolean().optional(),
 });
+const regionSchema = z.object({
+  base: z.number().int().positive(),
+  x: z.number().int().nonnegative().max(3840),
+  y: z.number().int().nonnegative().max(2160),
+  w: z.number().int().positive().max(3840),
+  h: z.number().int().positive().max(2160),
+});
+type Region = z.infer<typeof regionSchema>;
 const view = z.object({
+  regions: z.boolean().optional(),
+  region: regionSchema.optional(),
+  baseFrame: z
+    .string()
+    .max(4 * Math.ceil(uhdFrameBytes / 3))
+    .optional(),
   state: z.string(),
   answer: z.string().optional(),
   frame: z
@@ -84,6 +116,8 @@ const view = z.object({
   sequence: z.number().int().positive().optional(),
   stream: z.boolean().optional(),
   binary: z.boolean().optional(),
+  still: z.boolean().optional(),
+  lossless: z.boolean().optional(),
   wait: z.boolean().optional(),
 });
 type Invitation = z.infer<typeof invitation>;
@@ -129,6 +163,65 @@ function end(session: Session) {
         .catch(() => null);
 }
 
+function encodeFrameBlob(
+  blob: Blob,
+  mime: 'image/jpeg' | 'image/png' | 'application/octet-stream',
+) {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    const prefix = `data:${mime};base64,`;
+    reader.onload = () => {
+      const data = reader.result;
+      if (typeof data === 'string' && data.startsWith(prefix))
+        resolve(data.slice(prefix.length));
+      else reject(new Error('Invalid screen frame output'));
+    };
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function encodePNG(canvas: HTMLCanvasElement) {
+  const png = await new Promise<Blob | null>((resolve) =>
+    canvas.toBlob(resolve, 'image/png'),
+  );
+  if (png && png.size <= uhdFrameBytes)
+    return encodeFrameBlob(png, 'image/png');
+}
+
+async function encodeLosslessFrame(
+  video: HTMLVideoElement,
+  detailCanvas: HTMLCanvasElement,
+  motionCanvas: HTMLCanvasElement,
+) {
+  const { videoWidth, videoHeight } = video;
+  if (!videoWidth || !videoHeight) return undefined;
+  const context = detailCanvas.getContext('2d', { alpha: false });
+  if (!context) return undefined;
+
+  // Try the source resolution first. A stable document often fits in PNG
+  // even when the motion profile has already reduced its JPEG resolution.
+  for (const maxWidth of [3840, 2560]) {
+    const ratio = Math.min(1, maxWidth / videoWidth, 2160 / videoHeight);
+    const width = Math.max(1, Math.round(videoWidth * ratio));
+    const height = Math.max(1, Math.round(videoHeight * ratio));
+    if (width * height <= motionCanvas.width * motionCanvas.height) break;
+    if (
+      detailCanvas.width === width &&
+      detailCanvas.height === height &&
+      maxWidth === 2560
+    )
+      break;
+    detailCanvas.width = width;
+    detailCanvas.height = height;
+    context.imageSmoothingQuality = 'high';
+    context.drawImage(video, 0, 0, width, height);
+    const frame = await encodePNG(detailCanvas);
+    if (frame) return frame;
+  }
+  return encodePNG(motionCanvas);
+}
+
 async function encodeFrame(
   video: HTMLVideoElement,
   canvas: HTMLCanvasElement,
@@ -140,11 +233,16 @@ async function encodeFrame(
   if (!context) return undefined;
   const {
     profiles: frameProfiles,
+    oversizeProfiles,
     maxBytes: maxFrameBytes,
     maxHeight,
   } = qualityModes[frameFormat];
-  for (let index = level; index < frameProfiles.length; index++) {
-    const { width, quality } = frameProfiles[index];
+  let drawnWidth = 0;
+  let drawnHeight = 0;
+  const profileCount = frameProfiles.length + oversizeProfiles.length;
+  for (let index = level; index < profileCount; index++) {
+    const { width, quality } =
+      frameProfiles[index] ?? oversizeProfiles[index - frameProfiles.length];
     const ratio = Math.min(
       1,
       width / video.videoWidth,
@@ -152,31 +250,24 @@ async function encodeFrame(
     );
     const w = Math.max(1, Math.round(video.videoWidth * ratio));
     const h = Math.max(1, Math.round(video.videoHeight * ratio));
-    if (canvas.width !== w) canvas.width = w;
-    if (canvas.height !== h) canvas.height = h;
-    context.imageSmoothingQuality = 'high';
-    context.drawImage(video, 0, 0, w, h);
+    if (drawnWidth !== w || drawnHeight !== h) {
+      if (canvas.width !== w) canvas.width = w;
+      if (canvas.height !== h) canvas.height = h;
+      context.imageSmoothingQuality = 'high';
+      context.drawImage(video, 0, 0, w, h);
+      drawnWidth = w;
+      drawnHeight = h;
+    }
     const jpeg = await new Promise<Blob | null>((resolve) =>
       canvas.toBlob(resolve, 'image/jpeg', quality),
     );
     if (!jpeg || jpeg.size > maxFrameBytes) continue;
-    const frame = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => {
-        const data = reader.result;
-        if (
-          typeof data === 'string' &&
-          data.startsWith('data:image/jpeg;base64,')
-        ) {
-          resolve(data.slice('data:image/jpeg;base64,'.length));
-        } else {
-          reject(new Error('Invalid JPEG output'));
-        }
-      };
-      reader.onerror = () => reject(reader.error);
-      reader.readAsDataURL(jpeg);
-    });
-    return { frame, level: index };
+    const frame = await encodeFrameBlob(jpeg, 'image/jpeg');
+    return {
+      frame,
+      bytes: jpeg.size,
+      level: Math.min(index, frameProfiles.length - 1),
+    };
   }
 }
 
@@ -210,6 +301,7 @@ export function ScreenSession({
     url: string;
     width: number;
     height: number;
+    patch?: { url: string; region: Region };
   }>();
   const hasSession = session !== undefined;
   useEffect(() => {
@@ -219,6 +311,7 @@ export function ScreenSession({
   const [busy, setBusy] = useState(false);
   const current = useRef<Session | undefined>(undefined);
   const frameURL = useRef('');
+  const patchURL = useRef('');
   const epoch = useRef(0);
   const stopCaptureRef = useRef(stopCapture);
   stopCaptureRef.current = stopCapture;
@@ -227,6 +320,8 @@ export function ScreenSession({
   function clearFrame() {
     if (frameURL.current) URL.revokeObjectURL(frameURL.current);
     frameURL.current = '';
+    if (patchURL.current) URL.revokeObjectURL(patchURL.current);
+    patchURL.current = '';
   }
 
   function finish(message: string, toast = false) {
@@ -328,12 +423,33 @@ export function ScreenSession({
     let captureTimer: ReturnType<typeof setTimeout>;
     let prefetched:
       { started: number; frame: ReturnType<typeof captureFrame> } | undefined;
-    let pendingFrame: string | undefined;
+    let pendingFrame:
+      { frame: string; baseFrame?: string; region?: Region } | undefined;
     let decoding = false;
+    let decodedBase: HTMLImageElement | undefined;
+    let decodedBaseSequence: number | undefined;
     let sequence = 0;
     let accepted = false;
     let streaming = false;
     let binaryMedia = false;
+    let regionsSupported = false;
+    let lastFrameWasRegion = false;
+    let regionBase:
+      | {
+          sample: RegionSample;
+          sequence: number;
+          bytes: number;
+          sentAt: number;
+        }
+      | undefined;
+    let canHoldStillFrame = false;
+    let lastConfirmedFrame: string | undefined;
+    let lastStillSignal = 0;
+    let losslessSupported = false;
+    let losslessAttempted = false;
+    let lastLosslessFrame: string | undefined;
+    let nextLosslessRefresh = 0;
+    let lastChangeAt = 0;
     let waitForFrame = false;
     let missedFrames = 0;
     let frameFormat: FrameFormat = format;
@@ -343,6 +459,13 @@ export function ScreenSession({
     let liveInterval = liveFrameInterval;
     let lastFrame = Date.now();
     const canvas = document.createElement('canvas');
+    const regionSample = document.createElement('canvas');
+    regionSample.width = regionSample.height = 64;
+    const sampleContext = regionSample.getContext('2d', {
+      willReadFrequently: true,
+    });
+    const regionCrop = document.createElement('canvas');
+    const detailCanvas = document.createElement('canvas');
 
     function captureFrame() {
       const source = video.current;
@@ -356,28 +479,60 @@ export function ScreenSession({
       decoding = true;
       try {
         while (pendingFrame && !disposed && current.current === session) {
-          const frame = pendingFrame;
+          const { frame, baseFrame, region } = pendingFrame;
           pendingFrame = undefined;
-          const bytes =
-            base64Bytes.fromBase64?.(frame) ??
-            Uint8Array.from(atob(frame), (byte) => byte.charCodeAt(0));
-          const url = URL.createObjectURL(
-            new Blob([bytes], { type: 'image/jpeg' }),
-          );
-          const nextImage = new Image();
-          nextImage.src = url;
+          const toURL = (data: string) =>
+            URL.createObjectURL(
+              new Blob(
+                [
+                  base64Bytes.fromBase64?.(data) ??
+                    Uint8Array.from(atob(data), (byte) => byte.charCodeAt(0)),
+                ],
+                {
+                  type: data.startsWith('iVBORw0KGgo')
+                    ? 'image/png'
+                    : 'image/jpeg',
+                },
+              ),
+            );
+          const reuseBase =
+            region &&
+            baseFrame &&
+            decodedBase &&
+            decodedBaseSequence === region.base &&
+            frameURL.current === decodedBase.src;
+          const url = reuseBase
+            ? frameURL.current
+            : toURL(region && baseFrame ? baseFrame : frame);
+          const patch =
+            region && baseFrame ? { url: toURL(frame), region } : undefined;
+          const nextImage =
+            reuseBase && decodedBase ? decodedBase : new Image();
+          if (!reuseBase) nextImage.src = url;
           try {
-            await nextImage.decode();
+            const patchImage = patch ? new Image() : undefined;
+            if (patchImage && patch) patchImage.src = patch.url;
+            await Promise.all([
+              reuseBase ? undefined : nextImage.decode(),
+              patchImage?.decode(),
+            ]);
             if (disposed || current.current !== session) return;
-            clearFrame();
+            if (!reuseBase) clearFrame();
+            else if (patchURL.current) URL.revokeObjectURL(patchURL.current);
             frameURL.current = url;
+            patchURL.current = patch?.url ?? '';
+            decodedBase = patch ? nextImage : undefined;
+            decodedBaseSequence = patch?.region.base;
             setImage({
               url,
               width: nextImage.naturalWidth,
               height: nextImage.naturalHeight,
+              patch,
             });
           } finally {
             if (frameURL.current !== url) URL.revokeObjectURL(url);
+            if (patch && patchURL.current !== patch.url)
+              URL.revokeObjectURL(patch.url);
           }
         }
       } catch {
@@ -395,6 +550,10 @@ export function ScreenSession({
         if (!video.current) return;
         let signal: object = { id: session.id, action: 'status' };
         let sendingFrame = false;
+        let sentLosslessFrame: string | undefined;
+        let sentFrame: string | undefined;
+        let sentBase: typeof regionBase;
+        let sentRegion = false;
         if (accepted) {
           const next = prefetched;
           prefetched = undefined;
@@ -405,15 +564,106 @@ export function ScreenSession({
           if (disposed || current.current !== session) return;
           if (encoded) {
             level = Math.max(level, encoded.level);
-            sendingFrame = true;
-            signal = {
-              id: session.id,
-              action: 'frame',
-              frame: encoded.frame,
-              sequence: ++sequence,
-              ...(streaming ? { stream: true } : {}),
-              ...(binaryMedia ? { binary: true } : {}),
-            };
+            const unchanged =
+              canHoldStillFrame &&
+              encoded.frame === lastConfirmedFrame &&
+              !(
+                lastFrameWasRegion &&
+                regionBase &&
+                start - regionBase.sentAt >= 600
+              );
+            let losslessFrame: string | undefined;
+            if (
+              unchanged &&
+              losslessSupported &&
+              (!losslessAttempted ||
+                (lastLosslessFrame && start >= nextLosslessRefresh)) &&
+              start - lastChangeAt >= 750
+            ) {
+              losslessAttempted = true;
+              nextLosslessRefresh = start + 5000;
+              losslessFrame = await encodeLosslessFrame(
+                video.current,
+                detailCanvas,
+                canvas,
+              ).catch(() => undefined);
+              if (disposed || current.current !== session) return;
+              if (losslessFrame === lastLosslessFrame)
+                losslessFrame = undefined;
+            }
+            if (unchanged && !losslessFrame) {
+              slowFrames = 0;
+              if (
+                level > 0 &&
+                performance.now() - start < liveInterval * 0.85
+              ) {
+                if (++fastFrames >= 36) {
+                  level--;
+                  fastFrames = 0;
+                }
+              } else {
+                fastFrames = 0;
+              }
+              if (start - lastStillSignal < 500) {
+                timer = setTimeout(
+                  tick,
+                  Math.max(0, liveInterval - (performance.now() - start)),
+                );
+                return;
+              }
+              signal = { id: session.id, action: 'status', still: true };
+              lastStillSignal = start;
+            } else {
+              sentFrame = encoded.frame;
+              sendingFrame = true;
+              sentLosslessFrame = losslessFrame;
+              const nextSequence = ++sequence;
+              let payload = losslessFrame ?? encoded.frame;
+              if (regionsSupported && sampleContext && !losslessFrame) {
+                try {
+                  const sample = sampleScreen(canvas, sampleContext);
+                  if (regionBase && start - regionBase.sentAt < 600) {
+                    const delta = await encodeScreenRegion(
+                      canvas,
+                      regionCrop,
+                      regionBase.sample,
+                      sample,
+                      regionBase.sequence,
+                    );
+                    if (disposed || current.current !== session) return;
+                    if (
+                      delta &&
+                      delta.size < encoded.bytes * 0.7 &&
+                      delta.size + regionBase.bytes <= uhdFrameBytes
+                    ) {
+                      payload = await encodeFrameBlob(
+                        delta,
+                        'application/octet-stream',
+                      );
+                      if (disposed || current.current !== session) return;
+                      sentRegion = true;
+                    }
+                  }
+                  if (!sentRegion)
+                    sentBase = {
+                      sample,
+                      sequence: nextSequence,
+                      bytes: encoded.bytes,
+                      sentAt: start,
+                    };
+                } catch {
+                  // A full frame also reestablishes the receiver's base.
+                }
+              }
+              signal = {
+                id: session.id,
+                action: 'frame',
+                frame: payload,
+                sequence: nextSequence,
+                ...(streaming ? { stream: true } : {}),
+                ...(binaryMedia ? { binary: true } : {}),
+              };
+            }
           }
         }
         if (streaming && sendingFrame) {
@@ -432,6 +682,8 @@ export function ScreenSession({
         clearTimeout(captureTimer);
         if (disposed) return;
         if (!reply.success && streaming && ++missedFrames < 3) {
+          if (sentLosslessFrame) losslessAttempted = false;
+          regionBase = undefined;
           timer = setTimeout(tick, liveInterval);
           return;
         }
@@ -460,6 +712,12 @@ export function ScreenSession({
           frameFormat = reply.data.answer;
           streaming = reply.data.stream === true;
           binaryMedia = streaming && reply.data.binary === true;
+          regionsSupported = binaryMedia && reply.data.regions === true;
+          canHoldStillFrame = streaming && reply.data.still === true;
+          losslessSupported =
+            canHoldStillFrame &&
+            reply.data.lossless === true &&
+            frameFormat === uhdFormat;
           if (streaming && frameFormat === uhdFormat) level = initialUHDLevel;
           accepted = true;
           setPhase('');
@@ -470,19 +728,34 @@ export function ScreenSession({
             title: 'Sharing your screen',
           });
         }
-        if (sendingFrame) {
+        if (sendingFrame && !sentRegion) regionBase = sentBase;
+        if (sendingFrame) lastFrameWasRegion = sentRegion;
+        if (sendingFrame && canHoldStillFrame) {
+          if (sentFrame !== lastConfirmedFrame) {
+            lastChangeAt = start;
+            losslessAttempted = false;
+            lastLosslessFrame = undefined;
+          }
+
+          lastConfirmedFrame = sentFrame;
+          if (sentLosslessFrame) lastLosslessFrame = sentLosslessFrame;
+          lastStillSignal = 0;
+        }
+        if (sendingFrame && !sentLosslessFrame) {
           const elapsed = performance.now() - start;
           const mode = qualityModes[frameFormat];
           const budget = streaming ? liveInterval : frameInterval;
           if (elapsed > (streaming ? budget * 1.25 : mode.slowFrame)) {
             fastFrames = 0;
-            if (++slowFrames >= 3 || (streaming && elapsed > budget * 2)) {
-              if (
-                streaming &&
-                liveInterval === liveFrameInterval &&
-                elapsed <= detailFrameInterval * 1.25
-              ) {
-                liveInterval = detailFrameInterval;
+            if (++slowFrames >= 3) {
+              const nextInterval =
+                liveInterval === liveFrameInterval
+                  ? detailFrameInterval
+                  : liveInterval === detailFrameInterval
+                    ? highDetailFrameInterval
+                    : minimumLiveFrameInterval;
+              if (streaming && nextInterval > liveInterval) {
+                liveInterval = nextInterval;
               } else {
                 level = Math.min(level + 1, mode.profiles.length - 1);
               }
@@ -490,13 +763,18 @@ export function ScreenSession({
             }
           } else {
             slowFrames = 0;
+            const fasterInterval =
+              liveInterval === minimumLiveFrameInterval
+                ? highDetailFrameInterval
+                : liveInterval === highDetailFrameInterval
+                  ? detailFrameInterval
+                  : liveFrameInterval;
             const canRestoreMotion =
-              liveInterval === detailFrameInterval &&
-              elapsed < liveFrameInterval * 0.8;
+              fasterInterval < liveInterval && elapsed < fasterInterval * 0.8;
             if (canRestoreMotion || (level > 0 && elapsed < budget * 0.85)) {
               if (++fastFrames >= (streaming ? 36 : 24)) {
-                if (canRestoreMotion) liveInterval = liveFrameInterval;
-                else level--;
+                if (level > 0 && elapsed < budget * 0.85) level--;
+                else if (canRestoreMotion) liveInterval = fasterInterval;
                 fastFrames = 0;
               }
             } else {
@@ -517,7 +795,9 @@ export function ScreenSession({
         if (
           !reply.success ||
           reply.data.state !== 'accepted' ||
-          (!reply.data.frame && Date.now() - lastFrame > 8000)
+          (!reply.data.frame &&
+            !reply.data.still &&
+            Date.now() - lastFrame > 8000)
         ) {
           finish(
             'The screen-sharing session ended or the connection was lost.',
@@ -526,6 +806,7 @@ export function ScreenSession({
         }
         const { frame, sequence: next } = reply.data;
         waitForFrame = reply.data.wait === true;
+        if (reply.data.still) lastFrame = Date.now();
         if (!frame && Date.now() - lastFrame > 3000 && frameURL.current) {
           clearFrame();
           setImage(undefined);
@@ -533,7 +814,11 @@ export function ScreenSession({
         if (frame && next && next > sequence) {
           sequence = next;
           lastFrame = Date.now();
-          pendingFrame = frame;
+          pendingFrame = {
+            frame,
+            baseFrame: reply.data.baseFrame,
+            region: reply.data.region,
+          };
           void displayLatestFrame();
         }
         if (waitForFrame) {
@@ -758,12 +1043,33 @@ export function ScreenSession({
             role="region"
             aria-label="Shared screen viewport"
           >
-            <img
-              src={image.url}
-              width={image.width}
-              height={image.height}
-              alt="Shared screen from paired device"
-            />
+            {image.patch ? (
+              <svg
+                viewBox={`0 0 ${image.width} ${image.height}`}
+                role="img"
+                aria-label="Shared screen from paired device"
+              >
+                <image
+                  href={image.url}
+                  width={image.width}
+                  height={image.height}
+                />
+                <image
+                  href={image.patch.url}
+                  x={image.patch.region.x}
+                  y={image.patch.region.y}
+                  width={image.patch.region.w}
+                  height={image.patch.region.h}
+                />
+              </svg>
+            ) : (
+              <img
+                src={image.url}
+                width={image.width}
+                height={image.height}
+                alt="Shared screen from paired device"
+              />
+            )}
           </div>
         </div>
       )}

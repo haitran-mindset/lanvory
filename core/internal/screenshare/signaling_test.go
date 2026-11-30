@@ -6,6 +6,7 @@ import (
 	"errors"
 	"image"
 	"image/jpeg"
+	"image/png"
 	"strings"
 	"testing"
 	"time"
@@ -283,4 +284,76 @@ func TestWaitViewWakesForNextFrameAndStop(t *testing.T) {
 			t.Fatal(err)
 		}
 	}, "stopped", 0)
+}
+
+func TestStillScreenFrameKeepsLastImageWithoutNewSequence(t *testing.T) {
+	m := New()
+	now := time.Now()
+	m.now = func() time.Time { return now }
+	id := strings.Repeat("be", 16)
+	offer := Request{Action: "offer", ID: id, Offer: JPEGFormat, CreatedAt: now}
+	if _, err := m.Handle("sender", offer); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Decide(id, true, JPEGFormat); err != nil {
+		t.Fatal(err)
+	}
+	still := Request{Action: "status", ID: id, Still: true}
+	if _, err := m.Handle("sender", still); err == nil {
+		t.Fatal("still status was accepted before any image")
+	}
+	var data bytes.Buffer
+	if err := jpeg.Encode(&data, image.NewGray(image.Rect(0, 0, 8, 8)), nil); err != nil {
+		t.Fatal(err)
+	}
+	frame := Request{Action: "frame", ID: id, Frame: data.Bytes(), Sequence: 1}
+	if _, err := m.Handle("sender", frame); err != nil {
+		t.Fatal(err)
+	}
+	trusted := func(pin string) bool { return pin == "sender" }
+	for range 4 {
+		now = now.Add(5 * time.Second)
+		if _, err := m.Handle("sender", still); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if reply := m.View(id, 1, trusted); !reply.Still || len(reply.Frame) != 0 {
+		t.Fatalf("still viewer got unexpected update: %+v", reply)
+	}
+	if reply := m.View(id, 0, trusted); !bytes.Equal(reply.Frame, frame.Frame) || reply.Sequence != 1 {
+		t.Fatal("the last image was not available to a new viewer")
+	}
+	frame.Sequence++
+	if _, err := m.Handle("sender", frame); err != nil {
+		t.Fatal(err)
+	}
+	if reply := m.View(id, 1, trusted); reply.Still || reply.Sequence != 2 {
+		t.Fatalf("new frame did not end the still state: %+v", reply)
+	}
+	now = now.Add(frameTimeout)
+	if reply := m.View(id, 0, trusted); reply.State != "stopped" {
+		t.Fatal("inactive session did not expire")
+	}
+}
+
+func TestLosslessScreenFramesAreBoundedAndRequireUHD(t *testing.T) {
+	var data bytes.Buffer
+	img := image.NewRGBA(image.Rect(0, 0, 512, 384))
+	if err := png.Encode(&data, img); err != nil {
+		t.Fatal(err)
+	}
+	frame := data.Bytes()
+	if !validFrame(frame, UHDJPEGFormat) || validFrame(frame, HDJPEGFormat) || validFrame(frame, JPEGFormat) {
+		t.Fatal("lossless image was not restricted to UHD sessions")
+	}
+	if validFrame(frame[:len(frame)-1], UHDJPEGFormat) {
+		t.Fatal("accepted a truncated PNG")
+	}
+	data.Reset()
+	if err := png.Encode(&data, image.NewGray(image.Rect(0, 0, 3841, 2))); err != nil {
+		t.Fatal(err)
+	}
+	if validFrame(data.Bytes(), UHDJPEGFormat) {
+		t.Fatal("accepted a PNG outside the UHD dimension limit")
+	}
 }

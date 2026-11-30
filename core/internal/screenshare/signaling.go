@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"image/jpeg"
+	"image/png"
 	"sync"
 	"time"
 )
@@ -40,13 +41,17 @@ type Request struct {
 	Sequence  uint64    `json:"sequence,omitempty"`
 	Stream    bool      `json:"stream,omitempty"`
 	Binary    bool      `json:"binary,omitempty"`
+	Still     bool      `json:"still,omitempty"`
 }
 
 type Reply struct {
-	State  string `json:"state"`
-	Answer string `json:"answer,omitempty"`
-	Stream bool   `json:"stream,omitempty"`
-	Binary bool   `json:"binary,omitempty"`
+	State    string `json:"state"`
+	Answer   string `json:"answer,omitempty"`
+	Stream   bool   `json:"stream,omitempty"`
+	Binary   bool   `json:"binary,omitempty"`
+	Still    bool   `json:"still,omitempty"`
+	Lossless bool   `json:"lossless,omitempty"`
+	Regions  bool   `json:"regions,omitempty"`
 }
 
 type Invitation struct {
@@ -59,19 +64,26 @@ type Invitation struct {
 }
 
 type View struct {
-	State    string `json:"state"`
-	Frame    []byte `json:"frame,omitempty"`
-	Sequence uint64 `json:"sequence,omitempty"`
-	Wait     bool   `json:"wait,omitempty"`
+	State     string  `json:"state"`
+	Frame     []byte  `json:"frame,omitempty"`
+	Sequence  uint64  `json:"sequence,omitempty"`
+	Wait      bool    `json:"wait,omitempty"`
+	Still     bool    `json:"still,omitempty"`
+	BaseFrame []byte  `json:"baseFrame,omitempty"`
+	Region    *Region `json:"region,omitempty"`
 }
 
 type session struct {
 	Invitation
-	CreatedAt time.Time
-	reply     Reply
-	frame     []byte
-	sequence  uint64
-	frameAt   time.Time
+	CreatedAt    time.Time
+	reply        Reply
+	frame        []byte
+	sequence     uint64
+	frameAt      time.Time
+	still        bool
+	base         []byte
+	baseSequence uint64
+	region       *Region
 }
 
 type Manager struct {
@@ -102,6 +114,8 @@ func (m *Manager) prune(now time.Time) {
 		} else if s.reply.State == "accepted" && now.Sub(s.frameAt) >= frameTimeout {
 			s.reply = Reply{State: "stopped"}
 			s.frame = nil
+			s.base = nil
+			s.region = nil
 			s.ExpiresAt = now.Add(inviteLifetime + 10*time.Second)
 			m.sessions[id] = s
 		}
@@ -111,6 +125,7 @@ func (m *Manager) prune(now time.Time) {
 // Handle takes the fingerprint from the authenticated transport, never from the request.
 func (m *Manager) Handle(peer string, req Request) (Reply, error) {
 	if peer == "" || !validID(req.ID) || len(req.Offer) > MaxDescription || len(req.Frame) > MaxUHDFrame || ((req.HD || req.UHD) && req.Action != "offer") ||
+		(req.Still && req.Action != "status") ||
 		(req.Action != "frame" && (len(req.Frame) != 0 || req.Sequence != 0)) {
 		return Reply{}, ErrUnavailable
 	}
@@ -148,12 +163,28 @@ func (m *Manager) Handle(peer string, req Request) (Reply, error) {
 		}
 	case "frame":
 		if !exists || current.reply.State != "accepted" ||
-			req.Sequence <= current.sequence || req.Offer != "" || !validFrame(req.Frame, current.reply.Answer) {
+			req.Sequence <= current.sequence || req.Offer != "" {
 			return Reply{}, ErrUnavailable
 		}
-		current.frame = req.Frame
+		if current.reply.Answer == UHDJPEGFormat && req.Binary && bytes.HasPrefix(req.Frame, []byte("LVR1")) {
+			region, patch, ok := decodeRegion(req.Frame, current.base, current.baseSequence)
+			if !ok {
+				return Reply{}, ErrUnavailable
+			}
+			current.frame = patch
+			current.region = &region
+		} else {
+			if !validFrame(req.Frame, current.reply.Answer) {
+				return Reply{}, ErrUnavailable
+			}
+			current.frame = req.Frame
+			current.base = req.Frame
+			current.baseSequence = req.Sequence
+			current.region = nil
+		}
 		current.sequence = req.Sequence
 		current.frameAt = now
+		current.still = false
 	case "status", "stop":
 		if !exists || req.Offer != "" {
 			return Reply{}, ErrUnavailable
@@ -161,7 +192,16 @@ func (m *Manager) Handle(peer string, req Request) (Reply, error) {
 		if req.Action == "stop" {
 			current.reply = Reply{State: "stopped"}
 			current.frame = nil
+			current.base = nil
+			current.region = nil
 			current.ExpiresAt = now.Add(inviteLifetime + 10*time.Second)
+		}
+		if req.Still {
+			if current.reply.State != "accepted" || len(current.frame) == 0 {
+				return Reply{}, ErrUnavailable
+			}
+			current.still = true
+			current.frameAt = now
 		}
 	default:
 		return Reply{}, ErrUnavailable
@@ -223,6 +263,8 @@ func (m *Manager) Stop(id string) error {
 	}
 	current.reply = Reply{State: "stopped"}
 	current.frame = nil
+	current.base = nil
+	current.region = nil
 	current.ExpiresAt = now.Add(inviteLifetime + 10*time.Second)
 	m.sessions[id] = current
 	m.signalChange()
@@ -240,7 +282,17 @@ func validFrame(frame []byte, format string) bool {
 	default:
 		return false
 	}
-	if len(frame) < 2 || len(frame) > maxBytes || frame[len(frame)-2] != 0xff || frame[len(frame)-1] != 0xd9 {
+	if len(frame) < 2 || len(frame) > maxBytes {
+		return false
+	}
+	if format == UHDJPEGFormat && bytes.HasPrefix(frame, []byte("\x89PNG\r\n\x1a\n")) {
+		if !bytes.HasSuffix(frame, []byte("\x00\x00\x00\x00IEND\xaeB\x60\x82")) {
+			return false
+		}
+		config, err := png.DecodeConfig(bytes.NewReader(frame))
+		return err == nil && config.Width > 0 && config.Height > 0 && config.Width <= maxWidth && config.Height <= maxHeight
+	}
+	if frame[len(frame)-2] != 0xff || frame[len(frame)-1] != 0xd9 {
 		return false
 	}
 	config, err := jpeg.DecodeConfig(bytes.NewReader(frame))
@@ -278,8 +330,14 @@ func (m *Manager) view(id string, after uint64, trusted func(string) bool) View 
 		return View{State: "stopped"}
 	}
 	view := View{State: current.reply.State, Wait: current.reply.State == "accepted"}
-	if current.reply.State == "accepted" && current.sequence > after && now.Sub(current.frameAt) <= 3*time.Second {
-		view.Frame, view.Sequence = current.frame, current.sequence
+	if current.reply.State == "accepted" && now.Sub(current.frameAt) <= 3*time.Second {
+		view.Still = current.still
+		if current.sequence > after {
+			view.Frame, view.Sequence = current.frame, current.sequence
+			if current.region != nil {
+				view.BaseFrame, view.Region = current.base, current.region
+			}
+		}
 	}
 	return view
 }

@@ -6,9 +6,15 @@ function createScreenViewer() {
   const page = path.join(__dirname, 'screen-viewer.html');
   const pageURL = pathToFileURL(page).href;
   let current;
+  let latest;
 
   function close() {
     if (current && !current.window.isDestroyed()) current.window.close();
+  }
+
+  function reset() {
+    latest = undefined;
+    close();
   }
 
   function trustedViewer(event) {
@@ -52,7 +58,12 @@ function createScreenViewer() {
     });
     const contents = owner.webContents;
     const restore = contents.getBackgroundThrottling();
-    const entry = { window: viewer, id, ready: false, frame: undefined };
+    const entry = {
+      window: viewer,
+      id,
+      ready: false,
+      frame: latest?.id === id ? latest.frame : undefined,
+    };
     current = entry;
     contents.setBackgroundThrottling(false);
     viewer.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -84,9 +95,11 @@ function createScreenViewer() {
 
   function update(id, reply) {
     const entry = current;
-    if (!entry || entry.id !== id || entry.window.isDestroyed()) return;
     if (reply?.state !== 'accepted') {
-      if (reply?.state === 'stopped') close();
+      if (reply?.state === 'stopped') {
+        if (latest?.id === id) latest = undefined;
+        if (entry?.id === id) close();
+      }
       return;
     }
     if (
@@ -94,12 +107,28 @@ function createScreenViewer() {
       reply.frame.length > 4 * Math.ceil((640 * 1024) / 3)
     )
       return;
-    entry.frame = reply.frame;
+    let frame = reply.frame;
+    if (reply.region) {
+      if (
+        typeof reply.baseFrame !== 'string' ||
+        reply.baseFrame.length + reply.frame.length >
+          4 * Math.ceil((640 * 1024) / 3) + 4
+      )
+        return;
+      frame = {
+        frame: reply.frame,
+        baseFrame: reply.baseFrame,
+        region: reply.region,
+      };
+    }
+    latest = { id, frame };
+    if (!entry || entry.id !== id || entry.window.isDestroyed()) return;
+    entry.frame = frame;
     if (entry.ready)
       entry.window.webContents.send('lanvory:viewer-frame', entry.frame);
   }
 
-  return { open, update, close };
+  return { open, update, reset };
 }
 
 module.exports = { createScreenViewer };
