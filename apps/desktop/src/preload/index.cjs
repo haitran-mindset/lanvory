@@ -30,6 +30,8 @@ contextBridge.exposeInMainWorld('lanvory', {
   clearPermissionActivity: () => ipcRenderer.invoke('lanvory:clear-permission-activity'),
   inboxAccess: () => ipcRenderer.invoke('lanvory:inbox-access'),
   setInboxAccess: (fingerprint, allowed, duration) => ipcRenderer.invoke('lanvory:set-inbox-access', fingerprint, allowed, duration),
+  activitySnapshot: () => ipcRenderer.invoke('lanvory:activity-snapshot'),
+  activityLatency: (adapter, endpoint, pin) => ipcRenderer.invoke('lanvory:activity-latency', adapter, endpoint, pin),
   fileSnapshot: () => ipcRenderer.invoke('lanvory:file-snapshot'),
   deleteTransferHistory: (id) => ipcRenderer.invoke('lanvory:delete-transfer-history', id),
   clearTransferHistory: () => ipcRenderer.invoke('lanvory:clear-transfer-history'),

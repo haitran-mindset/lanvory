@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"time"
 
+	"lanvory.local/core/internal/activity"
 	"lanvory.local/core/internal/drop"
 	"lanvory.local/core/internal/networking"
 )
@@ -117,7 +118,7 @@ func sendFile(ctx context.Context, expected Fingerprint, key ed25519.PrivateKey,
 			}
 		}
 	}()
-	err = source.SendTracked(ctx, conn, progress)
+	err = source.SendTracked(ctx, activity.Track(ctx, conn, activity.Files, expected.String()), progress)
 	if err != nil && ctx.Err() != nil {
 		err = ctx.Err()
 	}

@@ -1248,6 +1248,23 @@ if (!app.requestSingleInstanceLock()) {
       });
     }
 
+    ipcMain.handle('lanvory:activity-snapshot', (event) => {
+      assertTrustedFrame(event);
+      return requestDaemon('GET', '/v1/activity', undefined, 4000);
+    });
+    ipcMain.handle('lanvory:activity-latency', (event, adapter, endpoint, pin) => {
+      assertTrustedFrame(event);
+      if (typeof adapter !== 'string' || typeof endpoint !== 'string' || typeof pin !== 'string'
+          || !/^[a-zA-Z0-9_.-]{1,32}$/.test(adapter)
+          || !/^(?:[0-9]{1,3}\.){3}[0-9]{1,3}:[0-9]{1,5}$/.test(endpoint)
+          || !/^[a-fA-F0-9]{64}$/.test(pin)) {
+        return { verified: false };
+      }
+      const query = new URLSearchParams({ interface: adapter, endpoint, fingerprint: pin });
+      return requestDaemon('POST', `/v1/activity/latency?${query}`, undefined, 7000)
+        .catch(() => ({ verified: false }));
+    });
+
     ipcMain.handle('lanvory:mount-discover', async (event, adapter, endpoint, pin) => {
       assertTrustedFrame(event);
       if (typeof adapter !== 'string' || !/^[a-zA-Z0-9_.-]{1,32}$/.test(adapter)

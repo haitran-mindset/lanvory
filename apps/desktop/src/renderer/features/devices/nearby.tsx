@@ -121,12 +121,16 @@ export function NearbyServices({
   onPair,
   onManualPair,
   onVerified,
+  onConnected,
+  onScanComplete,
 }: {
   ready: boolean;
   scanRevision: number;
   trustRevision: number;
   searchQuery?: string;
   onVerified(route: PeerRoute): void;
+  onConnected(route: PeerRoute): void;
+  onScanComplete(): void;
   onCount(count?: number): void;
   onNetwork(): void;
   onPair(target: PairingTarget): void;
@@ -341,7 +345,7 @@ export function NearbyServices({
       if (parsed.success && parsed.data.endpoint) {
         const { endpoint, fingerprint, trusted } = parsed.data;
         if (fingerprint && trusted) {
-          onVerified({
+          onConnected({
             fingerprint,
             adapter: 'p2p',
             endpoint,
@@ -356,7 +360,7 @@ export function NearbyServices({
             .nearbyPair(endpoint, fingerprint)
             .catch(() => ({ ok: false, error: 'Pairing failed.' }));
           if (pairRes.ok) {
-            onVerified({
+            onConnected({
               fingerprint,
               adapter: 'p2p',
               endpoint,
@@ -505,7 +509,8 @@ export function NearbyServices({
       !parsed.data.unavailable &&
       parsed.data.services.length > 0
     ) {
-      void refreshPairedRoutes(parsed.data.services, generation);
+      await refreshPairedRoutes(parsed.data.services, generation);
+      if (generation === requestGeneration.current) onScanComplete();
     }
   }
 

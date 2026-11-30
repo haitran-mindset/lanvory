@@ -12,10 +12,12 @@ import (
 	"net/netip"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"runtime"
 	"syscall"
 	"time"
 
+	"lanvory.local/core/internal/activity"
 	"lanvory.local/core/internal/bridge"
 	"lanvory.local/core/internal/clipboard"
 	"lanvory.local/core/internal/drop"
@@ -83,6 +85,15 @@ func run(peerInterface string, peerBind netip.AddrPort, advertise, enableQUIC, e
 	device.CreatedAt = profile.CreatedAt
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	meter := activity.New()
+	ctx = activity.WithMeter(ctx, meter)
+	activityPath := filepath.Join(dir, "activity-"+device.ID+".json")
+	if err := meter.LoadHistory(activityPath); err != nil {
+		fmt.Fprintln(os.Stderr, "lanvoryd: could not load activity history")
+	}
+	defer meter.Persist(ctx, activityPath, func(error) {
+		fmt.Fprintln(os.Stderr, "lanvoryd: could not save activity history")
+	})()
 	receiver := drop.NewReceiver(dir, func(fingerprint string) (bool, error) {
 		return storage.HasGrant(dir, device.ID, storage.Grant{
 			Fingerprint: fingerprint, Capability: permissions.ReceiveFile, Resource: drop.Inbox,
@@ -118,6 +129,7 @@ func run(peerInterface string, peerBind netip.AddrPort, advertise, enableQUIC, e
 	handler = local.WithSyncWithNearby(handler, syncMgr, device, dir, key, nearbyMgr.HasEndpoint)
 	handler = local.WithMountsWithNearby(handler, mountReg, device, dir, key, nearbyMgr)
 	handler = local.WithNearby(handler, nearbyMgr, lan.ensureP2PPort, device, dir, key, pairs)
+	handler = local.WithActivity(handler, meter, device, dir, key, nearbyMgr.HasEndpoint)
 	server := &http.Server{
 		Handler:           handler,
 		ReadHeaderTimeout: 2 * time.Second,

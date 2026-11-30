@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"lanvory.local/core/internal/activity"
 	"lanvory.local/core/internal/mount"
 	"lanvory.local/core/internal/networking"
 )
@@ -218,7 +219,11 @@ func DiscoverResources(
 		return nil, err
 	}
 	return discoverResources(ctx, func(dialCtx context.Context) (net.Conn, error) {
-		return dialResource(dialCtx, adapter, endpoint, inventory, tlsConfig)
+		conn, err := dialResource(dialCtx, adapter, endpoint, inventory, tlsConfig)
+		if err != nil {
+			return nil, err
+		}
+		return activity.Track(ctx, conn, activity.Mount, expected.String()), nil
 	})
 }
 
@@ -299,7 +304,7 @@ func DiscoverResourcesLoopback(
 			raw.Close()
 			return nil, err
 		}
-		return conn, nil
+		return activity.Track(ctx, conn, activity.Mount, expected.String()), nil
 	})
 }
 
@@ -320,7 +325,11 @@ func StartMountSession(
 		return nil, err
 	}
 	return startMountSession(ctx, remoteMountID, localBind, func(dialCtx context.Context) (net.Conn, error) {
-		return dialResource(dialCtx, adapter, endpoint, inventory, tlsConfig)
+		conn, err := dialResource(dialCtx, adapter, endpoint, inventory, tlsConfig)
+		if err != nil {
+			return nil, err
+		}
+		return activity.Track(ctx, conn, activity.Mount, expected.String()), nil
 	})
 }
 
@@ -351,7 +360,7 @@ func StartMountSessionLoopback(
 			raw.Close()
 			return nil, err
 		}
-		return conn, nil
+		return activity.Track(ctx, conn, activity.Mount, expected.String()), nil
 	})
 }
 

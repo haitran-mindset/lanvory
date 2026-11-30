@@ -25,6 +25,7 @@ const navigation = [
       ["Screen Sharing", ScreenShare],
       ["Live Resources", HardDrive],
       ["Services", Boxes],
+      ["Activity & Insights", Activity],
     ],
   },
   {

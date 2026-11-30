@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { z } from 'zod';
 import { Services } from '../features/services/services';
@@ -16,6 +16,10 @@ import { NotificationsProvider, useNotifications } from '../components/notificat
 import { DevicesPage } from '../pages/devices';
 import { identitySchema, readIdentity, type IdentityResponse } from '../services/identity';
 import '../styles/app.css';
+
+const ActivityInsights = lazy(async () => ({
+  default: (await import('../features/activity/activity')).ActivityInsights,
+}));
 
 const savedRoutesSchema = z.record(z.string().regex(/^[a-f0-9]{64}$/), z.object({
   fingerprint: z.string().regex(/^[a-f0-9]{64}$/),
@@ -192,16 +196,27 @@ function AppContent({
   const savedRoutes = useMemo(() => identity?.id ? readPeerRoutes(identity.id) : {}, [identity?.id]);
   const peerRoutes = routeState?.owner === identity?.id && routeState ? routeState.routes : savedRoutes;
 
-  function rememberRoute(peer: PeerRoute) {
-    if (!identity) return;
-    const routes = { ...peerRoutes, [peer.fingerprint]: { ...peerRoutes[peer.fingerprint], ...peer } };
-    setRouteState({ owner: identity.id, routes });
+  useEffect(() => {
+    if (!routeState || routeState.owner !== identity?.id) return;
     try {
-      const persisted = Object.fromEntries(Object.entries(routes).filter(([, route]) => route.adapter !== 'p2p'));
-      localStorage.setItem(`lanvory.peer-routes.${identity.id}`, JSON.stringify(persisted));
+      const persisted = Object.fromEntries(Object.entries(routeState.routes).filter(([, route]) => route.adapter !== 'p2p'));
+      localStorage.setItem(`lanvory.peer-routes.${routeState.owner}`, JSON.stringify(persisted));
     } catch {
       // The verified route remains available for this session.
     }
+  }, [identity?.id, routeState]);
+
+  function rememberRoute(peer: PeerRoute) {
+    if (!identity) return;
+    const owner = identity.id;
+    setRouteState((previous) => {
+      const routes = previous?.owner === owner ? previous.routes : savedRoutes;
+      const existing = routes[peer.fingerprint];
+      const next = { ...existing, ...peer };
+      if (previous?.owner === owner && existing?.adapter === next.adapter &&
+          existing.endpoint === next.endpoint && existing.label === next.label) return previous;
+      return { owner, routes: { ...routes, [peer.fingerprint]: next } };
+    });
   }
 
   function clearP2PRoute(fingerprint: string) {
@@ -465,7 +480,7 @@ function AppContent({
             setResponse({ device: result.data });
             return true;
           }} />
-        ) : page === 'Network' ? <NetworkPanel visible={windowVisible} deviceName={identity?.name} routes={peerRoutes} onRoute={rememberRoute} /> : page === 'Sync' ? <SyncPanel visible={windowVisible} ownerId={identity?.id} routes={peerRoutes} onRoute={rememberRoute} screenSessionActive={screenSessionActive} /> : page === 'Live Resources' ? <MountsPanel visible={windowVisible} ownerId={identity?.id} routes={peerRoutes} onRoute={rememberRoute} /> : page === 'Services' ? <Services key={identity?.id} ownerId={identity?.id} visible={windowVisible} routes={peerRoutes} onPair={findDeviceToPair} onRoute={rememberRoute} /> : page === 'Sharing' || page === 'Screen Sharing' ? null : (
+        ) : page === 'Activity & Insights' ? <Suspense fallback={<p role='status'>Loading activity…</p>}><ActivityInsights key={identity?.id} active={windowVisible && Boolean(identity)} routes={peerRoutes} names={identity ? readPairedNames(identity.id) : {}} /></Suspense> : page === 'Network' ? <NetworkPanel visible={windowVisible} deviceName={identity?.name} routes={peerRoutes} onRoute={rememberRoute} /> : page === 'Sync' ? <SyncPanel visible={windowVisible} ownerId={identity?.id} routes={peerRoutes} onRoute={rememberRoute} screenSessionActive={screenSessionActive} /> : page === 'Live Resources' ? <MountsPanel visible={windowVisible} ownerId={identity?.id} routes={peerRoutes} onRoute={rememberRoute} /> : page === 'Services' ? <Services key={identity?.id} ownerId={identity?.id} visible={windowVisible} routes={peerRoutes} onPair={findDeviceToPair} onRoute={rememberRoute} /> : page === 'Sharing' || page === 'Screen Sharing' ? null : (
           <DevicesPage incomingPairingEnabled={listener?.pairing === true} response={response} retrying={retrying} visible={windowVisible} scanRevision={scanRevision}
             nearbyCount={nearbyCount} counts={counts} trustRevision={trustRevision} pairingTarget={pairingTarget} routes={peerRoutes}
             onDiscover={discover} onShare={() => navigate('Sharing')} onServices={() => navigate('Services')} onNetwork={() => navigate('Network')} onRetry={() => void retry()}
@@ -491,6 +506,7 @@ function AppContent({
             ...(screenSharingAvailable ? [{ id: 'nav-screen-sharing', category: 'Navigate', label: 'Go to Screen Sharing', run: () => navigate('Screen Sharing') }] : []),
             { id: 'nav-sync', category: 'Navigate', label: 'Go to Sync', shortcut: '⌘6', run: () => navigate('Sync') },
             { id: 'nav-mounts', category: 'Navigate', label: 'Go to Live Resources', shortcut: '⌘7', run: () => navigate('Live Resources') },
+            { id: 'nav-activity', category: 'Navigate', label: 'Go to Activity & Insights', run: () => navigate('Activity & Insights') },
             { id: 'nav-services', category: 'Navigate', label: 'Go to Services', shortcut: '⌘3', run: () => navigate('Services') },
             { id: 'nav-network', category: 'Navigate', label: 'Go to Network', shortcut: '⌘4', run: () => navigate('Network') },
             { id: 'nav-settings', category: 'Navigate', label: 'Go to Settings', shortcut: '⌘5', run: () => navigate('Settings') },

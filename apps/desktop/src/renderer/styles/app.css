@@ -605,6 +605,10 @@ button.metric:active {
 .paired-device-meta-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .paired-method-badge { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--line); background: var(--inset); color: var(--muted); font-size: .72rem; font-weight: 500; }
 .paired-method-badge.is-p2p, .paired-method-badge.is-lan { border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); background: var(--selected); color: var(--accent); }
+.paired-method-badge.pairing-state-confirmed { color: var(--accent); }
+.paired-method-badge.pairing-state-rejected { color: light-dark(#a32a37, #ffa6ac); }
+.paired-method-badge.pairing-state-unconfirmed { color: light-dark(#8a560e, #edbb74); }
+.paired-device-meta-row .paired-meta-chip { gap: 5px; }
 .paired-meta-chip { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); background: var(--inset); color: var(--muted); font-size: .72rem; }
 .paired-date-text { color: var(--muted); font-size: .75rem; }
 .device-fingerprint-copy { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; background: var(--inset); border: 1px solid var(--line); color: var(--muted); transition: color .12s ease, border-color .12s ease; }

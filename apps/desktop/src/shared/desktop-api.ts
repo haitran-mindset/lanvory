@@ -59,6 +59,8 @@ export interface DesktopApi {
   clearPermissionActivity(): Promise<boolean>;
   inboxAccess(): Promise<unknown>;
   setInboxAccess(fingerprint: string, allowed: boolean, duration?: 'until-revoked' | 'hour' | 'day'): Promise<boolean>;
+  activitySnapshot(): Promise<unknown>;
+  activityLatency(adapter: string, endpoint: string, pin: string): Promise<{ verified: boolean; latencyMs?: number; handshake?: boolean; pairingRejected?: boolean; error?: string }>;
   fileSnapshot(): Promise<unknown>;
   deleteTransferHistory(id: string): Promise<boolean>;
   clearTransferHistory(): Promise<boolean>;

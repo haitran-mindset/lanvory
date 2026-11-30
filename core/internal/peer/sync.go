@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"slices"
 
+	"lanvory.local/core/internal/activity"
 	"lanvory.local/core/internal/networking"
 	syncengine "lanvory.local/core/internal/sync"
 )
@@ -26,7 +27,7 @@ func SyncFolder(ctx context.Context, adapter string, endpoint netip.AddrPort, ex
 		return syncengine.SyncResult{}, err
 	}
 	defer conn.Close()
-	return syncengine.RunClientSync(ctx, conn, mgr, folderID, peerLabel)
+	return syncengine.RunClientSync(ctx, activity.Track(ctx, conn, activity.Sync, expected.String()), mgr, folderID, peerLabel)
 }
 
 // DiscoverSyncFolders lists sync folders a peer has allowed for this device over LAN.
@@ -41,7 +42,7 @@ func DiscoverSyncFolders(ctx context.Context, adapter string, endpoint netip.Add
 		return nil, err
 	}
 	defer conn.Close()
-	return syncengine.DiscoverRemoteFolders(ctx, conn)
+	return syncengine.DiscoverRemoteFolders(ctx, activity.Track(ctx, conn, activity.Sync, expected.String()))
 }
 
 // DiscoverSyncFoldersLoopback lists sync folders a peer has allowed over Wi-Fi P2P loopback.
@@ -56,7 +57,7 @@ func DiscoverSyncFoldersLoopback(ctx context.Context, endpoint netip.AddrPort, e
 		return nil, err
 	}
 	defer conn.Close()
-	return syncengine.DiscoverRemoteFolders(ctx, conn)
+	return syncengine.DiscoverRemoteFolders(ctx, activity.Track(ctx, conn, activity.Sync, expected.String()))
 }
 
 // SyncFolderLoopback synchronizes a folder over a registered Wi-Fi P2P loopback bridge.
@@ -75,7 +76,7 @@ func SyncFolderLoopback(ctx context.Context, endpoint netip.AddrPort, expected F
 		return syncengine.SyncResult{}, err
 	}
 	defer conn.Close()
-	return syncengine.RunClientSync(ctx, conn, mgr, folderID, peerLabel)
+	return syncengine.RunClientSync(ctx, activity.Track(ctx, conn, activity.Sync, expected.String()), mgr, folderID, peerLabel)
 }
 
 // EnableSync registers the lanvory-sync/1 mTLS handler on an existing Listener.

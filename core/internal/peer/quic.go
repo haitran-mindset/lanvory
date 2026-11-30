@@ -14,6 +14,7 @@ import (
 
 	"github.com/quic-go/quic-go"
 
+	"lanvory.local/core/internal/activity"
 	"lanvory.local/core/internal/bridge"
 	"lanvory.local/core/internal/clipboard"
 	"lanvory.local/core/internal/drop"
@@ -301,9 +302,9 @@ func serveQUICStreamsWithClipboard(ctx context.Context, conn *quic.Conn, trusted
 			defer stop()
 			var err error
 			if protocol == drop.Protocol {
-				err = receiver.ReceiveStream(streamCtx, wire, fingerprint, scope)
+				err = receiver.ReceiveStream(streamCtx, activity.Track(streamCtx, wire, activity.Files, fingerprint), fingerprint, scope)
 			} else if protocol == mount.Protocol {
-				err = serveMountConn(streamCtx, wire, fingerprint, mountReg, mountAllowed, scope)
+				err = serveMountConn(streamCtx, activity.Track(streamCtx, wire, activity.Mount, fingerprint), fingerprint, mountReg, mountAllowed, scope)
 			} else if protocol == clipboard.Protocol {
 				err = serveClipboardConn(streamCtx, wire, fingerprint, clipboardBuf, clipboardAllowed)
 			} else {

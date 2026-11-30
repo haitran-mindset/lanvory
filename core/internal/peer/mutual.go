@@ -36,6 +36,7 @@ func mutualServer(identity *tls.Config, trusted func(string) (bool, error), rece
 	primary := identity.Clone()
 	configForProtocol := func(alpn string) *tls.Config { return trustedTLS(identity, alpn, trusted) }
 	mutual := configForProtocol(trustedProtocol)
+	latency := configForProtocol(latencyProtocol)
 	var file *tls.Config
 	if receiveFiles {
 		file = configForProtocol(drop.Protocol)
@@ -50,6 +51,9 @@ func mutualServer(identity *tls.Config, trusted func(string) (bool, error), rece
 		}
 		if file != nil && slices.Contains(hello.SupportedProtos, drop.Protocol) {
 			return file, nil
+		}
+		if slices.Contains(hello.SupportedProtos, latencyProtocol) {
+			return latency, nil
 		}
 		if slices.Contains(hello.SupportedProtos, trustedProtocol) {
 			return mutual, nil

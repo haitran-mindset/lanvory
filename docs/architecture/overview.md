@@ -35,6 +35,12 @@ LAN discovery uses DNS-SD on approved interfaces. The macOS Nearby helper uses B
 
 See [local IPC](../protocols/ipc.md), [peer permissions](../security/permissions.md), and the [threat model](../security/threat-model.md) for the trust boundaries.
 
+## Activity & Insights
+
+The daemon counts sent and received application-protocol bytes for File Transfer, Folder Sync, Live Resources, and Screen Sharing after peer TLS authentication. The totals include protocol messages and partially completed operations. They exclude TLS, QUIC and IP overhead, retransmissions, and traffic outside those features. Daily aggregates are stored locally for seven calendar days with feature and peer fingerprint. No traffic payloads are saved by the meter. The live rate uses daemon counters sampled every two seconds while the page is open.
+
+Connection Quality measures an authenticated challenge/echo after the TLS handshake, on the selected LAN TCP route or active Wi-Fi P2P bridge. For older mutually paired peers that only support the verification protocol, Activity & Insights shows authenticated connection time, including TLS setup, as a separate metric. The echo sample includes TCP and peer processing time and does not estimate radio signal strength.
+
 ## Reference decisions
 
 - [RFC 6762](https://datatracker.ietf.org/doc/rfc6762/) and [RFC 6763](https://datatracker.ietf.org/doc/html/rfc6763) define multicast discovery and service records. Treat records as untrusted and minimize metadata.

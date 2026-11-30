@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"lanvory.local/core/internal/activity"
 	"lanvory.local/core/internal/drop"
 )
 
@@ -36,7 +37,8 @@ func TestSendFileLoopbackUsesRegisteredBridgeAndWaitsForApproval(t *testing.T) {
 		t.Fatal(err)
 	}
 	done := make(chan error, 1)
-	go func() { done <- listener.Serve(ctx) }()
+	senderMeter, receiverMeter := activity.New(), activity.New()
+	go func() { done <- listener.Serve(activity.WithMeter(ctx, receiverMeter)) }()
 	defer func() {
 		cancel()
 		if err := <-done; err != nil {
@@ -59,7 +61,7 @@ func TestSendFileLoopbackUsesRegisteredBridgeAndWaitsForApproval(t *testing.T) {
 
 	sent := make(chan error, 1)
 	go func() {
-		sent <- SendFileLoopback(ctx, endpoint, pin, clientKey, path, registered, trusted, tracker)
+		sent <- SendFileLoopback(activity.WithMeter(ctx, senderMeter), endpoint, pin, clientKey, path, registered, trusted, tracker)
 	}()
 	tick := time.NewTicker(10 * time.Millisecond)
 	defer tick.Stop()
@@ -90,5 +92,11 @@ func TestSendFileLoopbackUsesRegisteredBridgeAndWaitsForApproval(t *testing.T) {
 	content, err := os.ReadFile(filepath.Join(destination, drop.Inbox, "test.txt"))
 	if err != nil || string(content) != "Direct connection" {
 		t.Fatalf("unexpected received file: %q, %v", content, err)
+	}
+	out, in := senderMeter.Snapshot(), receiverMeter.Snapshot()
+	if len(out.Days) != 1 || out.Days[0].Peer != pin.String() || out.Days[0].Feature != activity.Files ||
+		len(in.Days) != 1 || in.Days[0].Peer != sender.String() || in.Days[0].Feature != activity.Files ||
+		out.Total.Outgoing < uint64(len(content)) || in.Total.Incoming != out.Total.Outgoing {
+		t.Fatalf("unexpected file traffic sender=%+v receiver=%+v", out, in)
 	}
 }

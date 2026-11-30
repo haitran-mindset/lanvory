@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"lanvory.local/core/internal/activity"
 	"lanvory.local/core/internal/bridge"
 	"lanvory.local/core/internal/clipboard"
 	"lanvory.local/core/internal/drop"
@@ -170,6 +171,8 @@ func (l *Listener) Serve(ctx context.Context) error {
 			switch session.ConnectionState().NegotiatedProtocol {
 			case pairing.Protocol:
 				_ = ExchangePairing(ctx, session, l.pairs, "incoming", func() bool { return l.currentScope(remote) })
+			case latencyProtocol:
+				_ = echoLatency(session)
 			case trustedProtocol:
 				_ = acknowledgeMutual(session, l.trusted)
 			case bridge.Protocol:
@@ -188,7 +191,7 @@ func (l *Listener) Serve(ctx context.Context) error {
 				}
 				l.receiveFile(ctx, session, remote, pin.String())
 			case screenshare.Protocol:
-				l.receiveScreenSignal(session, remote)
+				l.receiveScreenSignal(ctx, session, remote)
 			case clipboard.Protocol:
 				if l.clipboardBuf == nil {
 					return
@@ -219,7 +222,7 @@ func (l *Listener) Serve(ctx context.Context) error {
 				if err := conn.SetDeadline(time.Time{}); err != nil {
 					return
 				}
-				_ = syncengine.ServeConn(ctx, session, pin.String(), l.syncMgr, l.syncAllowed)
+				_ = syncengine.ServeConn(ctx, activity.Track(ctx, session, activity.Sync, pin.String()), pin.String(), l.syncMgr, l.syncAllowed)
 			case mount.Protocol:
 				if l.mountReg == nil {
 					return
@@ -231,7 +234,7 @@ func (l *Listener) Serve(ctx context.Context) error {
 				if err := conn.SetDeadline(time.Time{}); err != nil {
 					return
 				}
-				_ = serveMountConn(ctx, session, pin.String(), l.mountReg, l.mountAllowed, func() bool { return l.currentScope(remote) })
+				_ = serveMountConn(ctx, activity.Track(ctx, session, activity.Mount, pin.String()), pin.String(), l.mountReg, l.mountAllowed, func() bool { return l.currentScope(remote) })
 			}
 		})
 	}
@@ -279,7 +282,7 @@ func (l *Listener) receiveFile(ctx context.Context, conn *tls.Conn, remote netip
 			}
 		}
 	}()
-	_ = l.receiver.ReceiveStream(ctx, conn, fingerprint, func() bool { return l.currentScope(remote) })
+	_ = l.receiver.ReceiveStream(ctx, activity.Track(ctx, conn, activity.Files, fingerprint), fingerprint, func() bool { return l.currentScope(remote) })
 	cancel()
 	<-stopped
 }

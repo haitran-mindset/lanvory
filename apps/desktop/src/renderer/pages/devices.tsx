@@ -33,6 +33,14 @@ export function DevicesPage({ response, retrying, visible, incomingPairingEnable
   const identity = response?.device;
   const [filter, setFilter] = useState<'all' | 'nearby' | 'trusted'>('all');
 
+  const [pairingScanRevision, setPairingScanRevision] = useState(0);
+  const [recentPairing, setRecentPairing] = useState<{ owner: string; route: PeerRoute }>();
+
+  function handlePaired(peer: PeerRoute) {
+    onPaired(peer);
+    if (identity) setRecentPairing({ owner: identity.id, route: { ...peer } });
+  }
+
   function openManualPairing() {
     onClearTarget();
     document.getElementById('pairing-heading')?.focus();
@@ -131,7 +139,7 @@ export function DevicesPage({ response, retrying, visible, incomingPairingEnable
         <section className="devices device-directory" aria-labelledby="devices" hidden={filter === 'trusted'}>
           <h2 id="devices" className="sr-only">Devices</h2>
           <NearbyServices key={identity?.id} scanRevision={scanRevision} onCount={setNearbyCount} onNetwork={onNetwork}
-            ready={Boolean(identity)} trustRevision={trustRevision} onVerified={onPaired} onPair={onSelectPeer} onManualPair={openManualPairing} />
+            ready={Boolean(identity)} trustRevision={trustRevision} onVerified={onPaired} onConnected={handlePaired} onScanComplete={() => setPairingScanRevision((value) => value + 1)} onPair={onSelectPeer} onManualPair={openManualPairing} />
         </section>
       </div>
 
@@ -161,8 +169,8 @@ export function DevicesPage({ response, retrying, visible, incomingPairingEnable
 
       {identity && (
         <div className="device-register">
-          <PairingPanel onNetwork={onNetwork} selection={pairingTarget} onClearTarget={onClearTarget} visible={visible} onPaired={onPaired} onChange={onTrustChange} />
-          <TrustedPeers key={identity.id} ownerId={identity.id} externalRevision={trustRevision} visible={visible} routes={routes} />
+          <PairingPanel onNetwork={onNetwork} selection={pairingTarget} onClearTarget={onClearTarget} visible={visible} onPaired={handlePaired} onChange={onTrustChange} />
+          <TrustedPeers key={identity.id} ownerId={identity.id} externalRevision={trustRevision} visible={visible} routes={routes} scanRevision={pairingScanRevision} recentPairing={recentPairing && recentPairing.owner === identity.id ? recentPairing.route : undefined} />
         </div>
       )}
     </div>

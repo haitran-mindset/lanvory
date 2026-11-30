@@ -22,6 +22,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"lanvory.local/core/internal/activity"
 	"lanvory.local/core/internal/mount"
 	"lanvory.local/core/internal/nearby"
 	"lanvory.local/core/internal/networking"
@@ -312,7 +313,7 @@ func registerMounts(mux *http.ServeMux, _ Device, dir string, reg *mount.Registr
 				return
 			}
 			sess, err = peer.StartMountSessionLoopback(
-				context.Background(),
+				activity.WithMeter(context.Background(), activity.FromContext(r.Context())),
 				endpoint,
 				expected,
 				key,
@@ -324,7 +325,7 @@ func registerMounts(mux *http.ServeMux, _ Device, dir string, reg *mount.Registr
 				return approvedInventory(dir)
 			}
 			sess, err = peer.StartMountSession(
-				context.Background(),
+				activity.WithMeter(context.Background(), activity.FromContext(r.Context())),
 				req.Interface,
 				endpoint,
 				expected,

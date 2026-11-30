@@ -64,7 +64,7 @@ func TestScreenSignalingAuthenticatesAndChecksScope(t *testing.T) {
 			defer server.Close()
 			conn := tls.Server(server, listener.config)
 			if conn.HandshakeContext(ctx) == nil {
-				listener.receiveScreenSignal(conn, netip.MustParseAddr(remote))
+				listener.receiveScreenSignal(ctx, conn, netip.MustParseAddr(remote))
 			}
 		}()
 		conn := tls.Client(client, clientConfig)

@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"lanvory.local/core/internal/activity"
 	"lanvory.local/core/internal/networking"
 	"lanvory.local/core/internal/screenshare"
 )
@@ -50,6 +51,7 @@ func sendScreenSignal(ctx context.Context, timeout time.Duration, expected Finge
 		return reply, err
 	}
 	defer conn.Close()
+	conn = activity.Track(ctx, conn, activity.Screen, expected.String())
 	deadline, _ := ctx.Deadline()
 	if err := conn.SetDeadline(deadline); err != nil {
 		return reply, err
@@ -98,12 +100,13 @@ func (l *Listener) EnableScreenSignaling(manager *screenshare.Manager) {
 	}
 }
 
-func (l *Listener) receiveScreenSignal(session *tls.Conn, remote netip.Addr) {
+func (l *Listener) receiveScreenSignal(ctx context.Context, session *tls.Conn, remote netip.Addr) {
 	pin, err := certificateFingerprint(session.ConnectionState(), screenshare.Protocol)
 	if err != nil || l.screenSignaling == nil {
 		return
 	}
-	reader := bufio.NewReader(session)
+	wire := activity.Track(ctx, session, activity.Screen, pin.String())
+	reader := bufio.NewReader(wire)
 	first, err := reader.Peek(1)
 	if err != nil {
 		return
@@ -111,7 +114,7 @@ func (l *Listener) receiveScreenSignal(session *tls.Conn, remote netip.Addr) {
 	binaryMedia := first[0] == screenFrameMarker
 	input := bufio.NewScanner(reader)
 	input.Buffer(make([]byte, 4096), screenshare.MaxMessage)
-	output := json.NewEncoder(session)
+	output := json.NewEncoder(wire)
 	var streamID string
 	for {
 		var request screenshare.Request
@@ -235,8 +238,8 @@ func (s *ScreenFrameStream) Send(ctx context.Context, adapter string, endpoint n
 		if err != nil {
 			return screenshare.Reply{}, err
 		}
-		s.conn = conn
-		s.input = bufio.NewScanner(conn)
+		s.conn = activity.Track(ctx, conn, activity.Screen, pin.String())
+		s.input = bufio.NewScanner(s.conn)
 		s.input.Buffer(make([]byte, 4096), 16*1024)
 		s.adapter, s.endpoint, s.pin, s.id, s.index = adapter, endpoint, pin, request.ID, index
 		s.binary = request.Binary
