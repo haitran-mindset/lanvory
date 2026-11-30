@@ -157,7 +157,7 @@ export function NearbyServices({
   const [lanBusy, setLanBusy] = useState(false);
   const [lanError, setLanError] = useState('');
 
-  useEffect(() => {
+  function refreshLanListener() {
     if (!ready) return;
     void window.lanvory
       .listenerStatus()
@@ -166,6 +166,15 @@ export function NearbyServices({
         if (parsed.success) setLanListener(parsed.data);
       })
       .catch(() => {});
+  }
+
+  useEffect(() => {
+    if (!ready) return;
+    refreshLanListener();
+    window.addEventListener('focus', refreshLanListener);
+    return () => {
+      window.removeEventListener('focus', refreshLanListener);
+    };
   }, [ready]);
 
   async function toggleLanListener() {
@@ -504,6 +513,7 @@ export function NearbyServices({
     );
     scanInFlight.current = false;
     setScanning(false);
+    refreshLanListener();
     if (
       parsed.success &&
       !parsed.data.unavailable &&

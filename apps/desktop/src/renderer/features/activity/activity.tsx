@@ -114,7 +114,12 @@ function Lines({
   return (
     <div className="activity-plot">
       <ResponsiveContainer width="100%" height="100%" minWidth={0}>
-        <LineChart data={points} accessibilityLayer aria-label={label}>
+        <LineChart
+          data={points}
+          margin={{ top: 10, right: 8, bottom: 0, left: 4 }}
+          accessibilityLayer
+          aria-label={label}
+        >
           <CartesianGrid
             vertical={false}
             stroke="var(--line)"
@@ -175,6 +180,7 @@ export function ActivityInsights({
   );
   const [rates, setRates] = useState<Sample[]>([]);
   const [peer, setPeer] = useState('');
+  const [autoTrack, setAutoTrack] = useState(false);
   const [latency, setLatency] = useState<number[]>([]);
   const [pinging, setPinging] = useState(false);
   const [pingError, setPingError] = useState<string>();
@@ -246,16 +252,51 @@ export function ActivityInsights({
     };
   }, [fingerprint, adapter, endpoint]);
 
-  async function measure() {
+  useEffect(() => {
+    if (!active || !adapter || !endpoint || !fingerprint) return;
+    let disposed = false;
+    let timer: ReturnType<typeof setTimeout>;
+    if (autoTrack) {
+      async function poll() {
+        const ok = await measure();
+        if (disposed) return;
+        if (!ok) {
+          setAutoTrack(false);
+          return;
+        }
+        timer = setTimeout(poll, 10000);
+      }
+      void poll();
+    } else {
+      // Take a short 5-sample burst once when opening a peer so the chart
+      // renders a trend line immediately without continuous background polling.
+      async function initialBurst() {
+        for (let i = 0; i < 5 && !disposed; i++) {
+          const ok = await measure();
+          if (disposed || !ok || i === 4) break;
+          await new Promise<void>((resolve) => {
+            timer = setTimeout(resolve, 500);
+          });
+        }
+      }
+      void initialBurst();
+    }
+    return () => {
+      disposed = true;
+      clearTimeout(timer);
+    };
+  }, [active, autoTrack, adapter, endpoint, fingerprint]);
+
+  async function measure(): Promise<boolean> {
     if (!adapter || !endpoint || !fingerprint || pinging)
-      return;
+      return true;
     const id = ++request.current;
     setPinging(true);
     setPingError(undefined);
     const result = await window.lanvory
       .activityLatency(adapter, endpoint, fingerprint)
       .catch(() => null);
-    if (request.current !== id) return;
+    if (request.current !== id) return false;
     const ms = result?.latencyMs;
     if (
       result?.verified &&
@@ -268,10 +309,13 @@ export function ActivityInsights({
         handshake === includesHandshake ? [...values.slice(-29), ms] : [ms],
       );
       setHandshake(includesHandshake);
+      setPinging(false);
+      return true;
     } else {
       setPingError(result?.error ?? 'Could not measure latency. Restart Lanvory and try again.');
+      setPinging(false);
+      return false;
     }
-    setPinging(false);
   }
 
   const dayKey = (date: Date) => {
@@ -358,6 +402,7 @@ export function ActivityInsights({
             <ResponsiveContainer width="100%" height="100%" minWidth={0}>
               <BarChart
                 data={daily}
+                margin={{ top: 10, right: 8, bottom: 0, left: 4 }}
                 accessibilityLayer
                 aria-label="Daily sent and received bytes"
               >
@@ -378,7 +423,7 @@ export function ActivityInsights({
                   tickLine={false}
                   tick={axis}
                   tickFormatter={tickBytes}
-                  width={72}
+                  width={84}
                 />
                 <Tooltip
                   contentStyle={tooltipStyle}
@@ -527,6 +572,15 @@ export function ActivityInsights({
           >
             <Activity size={16} aria-hidden="true" />
             {pinging ? 'Measuring…' : 'Measure RTT'}
+          </button>
+          <button
+            type="button"
+            className={autoTrack ? 'primary' : 'refresh'}
+            onClick={() => setAutoTrack((v) => !v)}
+            disabled={!selected}
+            aria-pressed={autoTrack}
+          >
+            {autoTrack ? 'Auto-track: On' : 'Auto-track: Off'}
           </button>
         </div>
         {pingError && (
