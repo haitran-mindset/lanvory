@@ -41,6 +41,15 @@ jobs:
             exit 1
           fi
       - run: pnpm install --frozen-lockfile
+      - name: Download Go dependencies
+        run: |
+          for delay in 5 15 30; do
+            if go -C core mod download; then
+              exit 0
+            fi
+            sleep "$delay"
+          done
+          go -C core mod download
       - name: Check Go formatting
         run: |
           result=$(gofmt -l core)
