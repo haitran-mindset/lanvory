@@ -4,6 +4,7 @@ package screenshare
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"image/jpeg"
@@ -52,6 +53,7 @@ type Reply struct {
 	Still    bool   `json:"still,omitempty"`
 	Lossless bool   `json:"lossless,omitempty"`
 	Regions  bool   `json:"regions,omitempty"`
+	H264     bool   `json:"h264,omitempty"`
 }
 
 type Invitation struct {
@@ -173,6 +175,17 @@ func (m *Manager) Handle(peer string, req Request) (Reply, error) {
 			}
 			current.frame = patch
 			current.region = &region
+		} else if current.reply.Answer == UHDJPEGFormat && req.Binary && bytes.HasPrefix(req.Frame, []byte("LVH1")) {
+			keyframe, ok := validH264Frame(req.Frame)
+			if !ok {
+				return Reply{}, ErrUnavailable
+			}
+			current.frame = req.Frame
+			if keyframe {
+				current.base = req.Frame
+				current.baseSequence = req.Sequence
+			}
+			current.region = nil
 		} else {
 			if !validFrame(req.Frame, current.reply.Answer) {
 				return Reply{}, ErrUnavailable
@@ -271,6 +284,36 @@ func (m *Manager) Stop(id string) error {
 	return nil
 }
 
+const h264HeaderSize = 11
+
+func validH264Frame(frame []byte) (bool, bool) {
+	if len(frame) <= h264HeaderSize || len(frame) > MaxUHDFrame || !bytes.HasPrefix(frame, []byte("LVH1")) {
+		return false, false
+	}
+	flags := frame[4]
+	width := int(binary.BigEndian.Uint16(frame[5:7]))
+	height := int(binary.BigEndian.Uint16(frame[7:9]))
+	descLen := int(binary.BigEndian.Uint16(frame[9:11]))
+	if width == 0 || height == 0 || width > 3840 || height > 2160 || h264HeaderSize+descLen >= len(frame) {
+		return false, false
+	}
+	return flags&0x01 != 0, true
+}
+
+// Active reports whether any screen-sharing session is currently active.
+func (m *Manager) Active() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := m.now()
+	m.prune(now)
+	for _, s := range m.sessions {
+		if s.reply.State == "accepted" && now.Sub(s.frameAt) <= frameTimeout {
+			return true
+		}
+	}
+	return false
+}
+
 func validFrame(frame []byte, format string) bool {
 	maxBytes, maxWidth, maxHeight := MaxFrame, 1600, 1200
 	switch format {
@@ -336,6 +379,8 @@ func (m *Manager) view(id string, after uint64, trusted func(string) bool) View 
 			view.Frame, view.Sequence = current.frame, current.sequence
 			if current.region != nil {
 				view.BaseFrame, view.Region = current.base, current.region
+			} else if keyframe, ok := validH264Frame(current.frame); ok && !keyframe && len(current.base) > 0 && bytes.HasPrefix(current.base, []byte("LVH1")) {
+				view.BaseFrame = current.base
 			}
 		}
 	}

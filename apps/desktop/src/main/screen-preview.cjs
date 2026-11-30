@@ -107,7 +107,6 @@ function installScreenPreview({
       confirming ||
       selected.expiresAt <= Date.now() ||
       !allowedFrame(request.frame) ||
-      !request.userGesture ||
       !request.videoRequested ||
       request.audioRequested
     ) {

@@ -3,6 +3,17 @@ import {
   sampleScreen,
   type RegionSample,
 } from './screen-region';
+import {
+  applyTrackContentHint,
+  decodeBase64Bytes,
+  encodeBytesBase64,
+  isLVH1Base64,
+  packLVH1,
+  parseLVH1,
+  probeH264DecoderConfig,
+  probeH264EncoderConfig,
+  type StreamContentMode,
+} from './screen-video';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { Unplug } from 'lucide-react';
 import { z } from 'zod';
@@ -16,6 +27,7 @@ const format = 'jpeg/1';
 const hdFormat = 'jpeg/2';
 const uhdFormat = 'jpeg/3';
 const frameInterval = 83;
+const motionFrameInterval = 1000 / 60;
 const liveFrameInterval = 1000 / 30;
 const detailFrameInterval = 1000 / 24;
 const highDetailFrameInterval = 1000 / 18;
@@ -118,6 +130,7 @@ const view = z.object({
   binary: z.boolean().optional(),
   still: z.boolean().optional(),
   lossless: z.boolean().optional(),
+  h264: z.boolean().optional(),
   wait: z.boolean().optional(),
 });
 type Invitation = z.infer<typeof invitation>;
@@ -294,6 +307,9 @@ export function ScreenSession({
 }) {
   const { notify } = useNotifications();
   const [target, setTarget] = useState('');
+  const [contentMode, setContentMode] = useState<StreamContentMode>('auto');
+  const contentModeRef = useRef<StreamContentMode>('auto');
+  contentModeRef.current = contentMode;
   const [incoming, setIncoming] = useState<Invitation>();
   const [session, setSession] = useState<Session>();
   const [phase, setPhase] = useState('');
@@ -303,11 +319,21 @@ export function ScreenSession({
     height: number;
     patch?: { url: string; region: Region };
   }>();
+  const [videoDims, setVideoDims] = useState<{
+    width: number;
+    height: number;
+  }>();
+  const videoCanvas = useRef<HTMLCanvasElement | null>(null);
   const hasSession = session !== undefined;
   useEffect(() => {
     onSessionActive(hasSession);
     return () => onSessionActive(false);
   }, [hasSession, onSessionActive]);
+  useEffect(() => {
+    if (captureActive) {
+      applyTrackContentHint(video.current, contentMode);
+    }
+  }, [captureActive, contentMode, video]);
   const [busy, setBusy] = useState(false);
   const current = useRef<Session | undefined>(undefined);
   const frameURL = useRef('');
@@ -334,6 +360,7 @@ export function ScreenSession({
     }
     clearFrame();
     setImage(undefined);
+    setVideoDims(undefined);
     setSession(undefined);
     setBusy(false);
     setPhase('');
@@ -458,6 +485,15 @@ export function ScreenSession({
     let fastFrames = 0;
     let liveInterval = liveFrameInterval;
     let lastFrame = Date.now();
+    let h264Supported = false;
+    let h264Failed = false;
+    let h264Encoder: VideoEncoder | undefined;
+    let h264EncoderSize = '';
+    let h264FrameIndex = 0;
+    let h264PendingResolve: ((packed: Uint8Array | undefined) => void) | undefined;
+    let h264Decoder: VideoDecoder | undefined;
+    let h264DecoderConfigured = false;
+    let h264DecoderSize = '';
     const canvas = document.createElement('canvas');
     const regionSample = document.createElement('canvas');
     regionSample.width = regionSample.height = 64;
@@ -466,6 +502,147 @@ export function ScreenSession({
     });
     const regionCrop = document.createElement('canvas');
     const detailCanvas = document.createElement('canvas');
+
+    async function encodeH264Frame(source: HTMLVideoElement): Promise<string | undefined> {
+      if (h264Failed || source.readyState < 2 || !source.videoWidth || !source.videoHeight) {
+        return undefined;
+      }
+      const mode = contentModeRef.current;
+      const maxWidth = mode === 'motion' ? 1920 : 2560;
+      const ratio = Math.min(1, maxWidth / source.videoWidth);
+      const w = Math.max(2, Math.round(source.videoWidth * ratio) & ~1);
+      const h = Math.max(2, Math.round(source.videoHeight * ratio) & ~1);
+      const sizeKey = `${w}x${h}x${mode}`;
+      if (!h264Encoder || h264Encoder.state === 'closed' || h264EncoderSize !== sizeKey) {
+        h264Encoder?.close();
+        h264Encoder = undefined;
+        const bitrate = mode === 'motion' ? 5_000_000 : 3_500_000;
+        const framerate = mode === 'motion' ? 60 : 30;
+        const config = await probeH264EncoderConfig(w, h, bitrate, framerate);
+        if (!config || disposed || current.current !== session) {
+          if (!config) h264Failed = true;
+          return undefined;
+        }
+        h264Encoder = new VideoEncoder({
+          output: (chunk, metadata) => {
+            const buf = new Uint8Array(chunk.byteLength);
+            chunk.copyTo(buf);
+            const rawDesc = metadata?.decoderConfig?.description;
+            const desc = rawDesc instanceof ArrayBuffer
+              ? new Uint8Array(rawDesc)
+              : ArrayBuffer.isView(rawDesc)
+                ? new Uint8Array(rawDesc.buffer, rawDesc.byteOffset, rawDesc.byteLength)
+                : undefined;
+            const packed = packLVH1(chunk.type === 'key', w, h, desc, buf);
+            const resolve = h264PendingResolve;
+            h264PendingResolve = undefined;
+            resolve?.(packed.byteLength <= uhdFrameBytes ? packed : undefined);
+          },
+          error: () => {
+            h264Failed = true;
+            const resolve = h264PendingResolve;
+            h264PendingResolve = undefined;
+            resolve?.(undefined);
+          },
+        });
+        h264Encoder.configure(config);
+        h264EncoderSize = sizeKey;
+        h264FrameIndex = 0;
+      }
+      try {
+        const chunkPromise = new Promise<Uint8Array | undefined>((resolve) => {
+          const timeout = setTimeout(() => {
+            if (h264PendingResolve === wrappedResolve) {
+              h264PendingResolve = undefined;
+              resolve(undefined);
+            }
+          }, 120);
+          const wrappedResolve = (packed: Uint8Array | undefined) => {
+            clearTimeout(timeout);
+            resolve(packed);
+          };
+          h264PendingResolve = wrappedResolve;
+        });
+        const vf = new VideoFrame(source, { timestamp: Math.round(performance.now() * 1000) });
+        try {
+          h264Encoder.encode(vf, { keyFrame: h264FrameIndex % 60 === 0 });
+        } finally {
+          vf.close();
+        }
+        h264FrameIndex++;
+        const packed = await chunkPromise;
+        return packed ? encodeBytesBase64(packed) : undefined;
+      } catch {
+        h264Failed = true;
+        return undefined;
+      }
+    }
+
+    async function decodeH264Frame(frameB64: string, baseB64?: string) {
+      const parsed = parseLVH1(decodeBase64Bytes(frameB64));
+      if (!parsed) return false;
+      const sizeKey = `${parsed.width}x${parsed.height}`;
+      if (!h264Decoder || h264Decoder.state === 'closed' || h264DecoderSize !== sizeKey) {
+        h264Decoder?.close();
+        h264DecoderConfigured = false;
+        h264DecoderSize = sizeKey;
+        h264Decoder = new VideoDecoder({
+          output: (decodedFrame) => {
+            try {
+              const targetCanvas = videoCanvas.current;
+              if (!targetCanvas || disposed || current.current !== session) return;
+              if (targetCanvas.width !== decodedFrame.displayWidth) {
+                targetCanvas.width = decodedFrame.displayWidth;
+              }
+              if (targetCanvas.height !== decodedFrame.displayHeight) {
+                targetCanvas.height = decodedFrame.displayHeight;
+              }
+              const ctx = targetCanvas.getContext('2d');
+              ctx?.drawImage(decodedFrame, 0, 0);
+              setVideoDims({
+                width: decodedFrame.displayWidth,
+                height: decodedFrame.displayHeight,
+              });
+              setImage(undefined);
+            } finally {
+              decodedFrame.close();
+            }
+          },
+          error: () => {
+            h264DecoderConfigured = false;
+          },
+        });
+      }
+      if (!h264DecoderConfigured) {
+        if (!parsed.keyframe && baseB64 && isLVH1Base64(baseB64)) {
+          const baseParsed = parseLVH1(decodeBase64Bytes(baseB64));
+          if (baseParsed && baseParsed.keyframe) {
+            const cfg = await probeH264DecoderConfig('avc1.42002a', baseParsed.description);
+            if (!cfg) return false;
+            h264Decoder.configure(cfg);
+            h264DecoderConfigured = true;
+            h264Decoder.decode(new EncodedVideoChunk({
+              type: 'key',
+              timestamp: Math.round(performance.now() * 1000),
+              data: baseParsed.data,
+            }));
+          }
+        }
+        if (!h264DecoderConfigured) {
+          if (!parsed.keyframe) return true;
+          const cfg = await probeH264DecoderConfig('avc1.42002a', parsed.description);
+          if (!cfg) return false;
+          h264Decoder.configure(cfg);
+          h264DecoderConfigured = true;
+        }
+      }
+      h264Decoder.decode(new EncodedVideoChunk({
+        type: parsed.keyframe ? 'key' : 'delta',
+        timestamp: Math.round(performance.now() * 1000),
+        data: parsed.data,
+      }));
+      return true;
+    }
 
     function captureFrame() {
       const source = video.current;
@@ -481,6 +658,10 @@ export function ScreenSession({
         while (pendingFrame && !disposed && current.current === session) {
           const { frame, baseFrame, region } = pendingFrame;
           pendingFrame = undefined;
+          if (isLVH1Base64(frame)) {
+            const ok = await decodeH264Frame(frame, baseFrame).catch(() => false);
+            if (ok) continue;
+          }
           const toURL = (data: string) =>
             URL.createObjectURL(
               new Blob(
@@ -523,6 +704,7 @@ export function ScreenSession({
             patchURL.current = patch?.url ?? '';
             decodedBase = patch ? nextImage : undefined;
             decodedBaseSequence = patch?.region.base;
+            setVideoDims(undefined);
             setImage({
               url,
               width: nextImage.naturalWidth,
@@ -555,30 +737,49 @@ export function ScreenSession({
         let sentBase: typeof regionBase;
         let sentRegion = false;
         if (accepted) {
-          const next = prefetched;
-          prefetched = undefined;
-          let encoded = await next?.frame;
-          if (disposed || current.current !== session) return;
-          if (!encoded || (next && start - next.started > liveInterval * 2))
-            encoded = await captureFrame();
-          if (disposed || current.current !== session) return;
-          if (encoded) {
-            level = Math.max(level, encoded.level);
+          const useH264 =
+            h264Supported && !h264Failed && contentModeRef.current !== 'text';
+          let encoded: Awaited<ReturnType<typeof captureFrame>> | undefined;
+          let sampleSignature = '';
+          if (useH264 && video.current.readyState >= 2) {
+            if (contentModeRef.current === 'auto' && sampleContext) {
+              sampleContext.drawImage(video.current, 0, 0, 64, 64);
+              const pixels = sampleContext.getImageData(0, 0, 64, 64).data;
+              let hash = 2166136261;
+              for (let i = 0; i < pixels.length; i += 4) {
+                hash = Math.imul(hash ^ pixels[i], 16777619);
+              }
+              sampleSignature = `${video.current.videoWidth}x${video.current.videoHeight}:${hash >>> 0}`;
+            }
+          } else {
+            const next = prefetched;
+            prefetched = undefined;
+            encoded = await next?.frame;
+            if (disposed || current.current !== session) return;
+            if (!encoded || (next && start - next.started > liveInterval * 2))
+              encoded = await captureFrame();
+            if (disposed || current.current !== session) return;
+          }
+          if (useH264 || encoded) {
+            if (encoded) level = Math.max(level, encoded.level);
+            const currentSig = useH264 ? sampleSignature : encoded!.frame;
             const unchanged =
               canHoldStillFrame &&
-              encoded.frame === lastConfirmedFrame &&
+              currentSig !== '' &&
+              currentSig === lastConfirmedFrame &&
               !(
                 lastFrameWasRegion &&
                 regionBase &&
                 start - regionBase.sentAt >= 600
               );
             let losslessFrame: string | undefined;
+            const stillDelay = contentModeRef.current === 'text' ? 350 : 750;
             if (
               unchanged &&
               losslessSupported &&
               (!losslessAttempted ||
                 (lastLosslessFrame && start >= nextLosslessRefresh)) &&
-              start - lastChangeAt >= 750
+              start - lastChangeAt >= stillDelay
             ) {
               losslessAttempted = true;
               nextLosslessRefresh = start + 5000;
@@ -614,12 +815,29 @@ export function ScreenSession({
               signal = { id: session.id, action: 'status', still: true };
               lastStillSignal = start;
             } else {
-              sentFrame = encoded.frame;
+              sentFrame = currentSig;
               sendingFrame = true;
               sentLosslessFrame = losslessFrame;
               const nextSequence = ++sequence;
-              let payload = losslessFrame ?? encoded.frame;
-              if (regionsSupported && sampleContext && !losslessFrame) {
+              let payload = losslessFrame ?? encoded?.frame ?? '';
+              let sentH264 = false;
+              if (!losslessFrame && useH264) {
+                const h264Payload = await encodeH264Frame(video.current);
+                if (disposed || current.current !== session) return;
+                if (h264Payload) {
+                  payload = h264Payload;
+                  sentH264 = true;
+                } else if (!encoded) {
+                  encoded = await captureFrame();
+                  if (disposed || current.current !== session) return;
+                  if (encoded) payload = encoded.frame;
+                }
+              }
+              if (!payload) {
+                timer = setTimeout(tick, liveInterval);
+                return;
+              }
+              if (!sentH264 && encoded && regionsSupported && sampleContext && !losslessFrame) {
                 try {
                   const sample = sampleScreen(canvas, sampleContext);
                   if (regionBase && start - regionBase.sentAt < 600) {
@@ -666,7 +884,7 @@ export function ScreenSession({
             }
           }
         }
-        if (streaming && sendingFrame) {
+        if (streaming && sendingFrame && (!h264Supported || h264Failed || contentModeRef.current === 'text')) {
           captureTimer = setTimeout(
             () => {
               if (disposed || current.current !== session) return;
@@ -718,6 +936,13 @@ export function ScreenSession({
             canHoldStillFrame &&
             reply.data.lossless === true &&
             frameFormat === uhdFormat;
+          h264Supported =
+            binaryMedia &&
+            reply.data.h264 === true &&
+            frameFormat === uhdFormat;
+          if (h264Supported && contentModeRef.current === 'motion') {
+            liveInterval = motionFrameInterval;
+          }
           if (streaming && frameFormat === uhdFormat) level = initialUHDLevel;
           accepted = true;
           setPhase('');
@@ -749,11 +974,13 @@ export function ScreenSession({
             fastFrames = 0;
             if (++slowFrames >= 3) {
               const nextInterval =
-                liveInterval === liveFrameInterval
-                  ? detailFrameInterval
-                  : liveInterval === detailFrameInterval
-                    ? highDetailFrameInterval
-                    : minimumLiveFrameInterval;
+                liveInterval <= motionFrameInterval
+                  ? liveFrameInterval
+                  : liveInterval === liveFrameInterval
+                    ? detailFrameInterval
+                    : liveInterval === detailFrameInterval
+                      ? highDetailFrameInterval
+                      : minimumLiveFrameInterval;
               if (streaming && nextInterval > liveInterval) {
                 liveInterval = nextInterval;
               } else {
@@ -763,12 +990,18 @@ export function ScreenSession({
             }
           } else {
             slowFrames = 0;
+            const maxTargetInterval =
+              h264Supported && contentModeRef.current === 'motion'
+                ? motionFrameInterval
+                : liveFrameInterval;
             const fasterInterval =
               liveInterval === minimumLiveFrameInterval
                 ? highDetailFrameInterval
                 : liveInterval === highDetailFrameInterval
                   ? detailFrameInterval
-                  : liveFrameInterval;
+                  : liveInterval === detailFrameInterval
+                    ? liveFrameInterval
+                    : maxTargetInterval;
             const canRestoreMotion =
               fasterInterval < liveInterval && elapsed < fasterInterval * 0.8;
             if (canRestoreMotion || (level > 0 && elapsed < budget * 0.85)) {
@@ -846,6 +1079,8 @@ export function ScreenSession({
       clearTimeout(timer);
       clearTimeout(captureTimer);
       pendingFrame = undefined;
+      h264Encoder?.close();
+      h264Decoder?.close();
     };
   }, [session, video]);
 
@@ -970,6 +1205,22 @@ export function ScreenSession({
               label: pairedDeviceName(fingerprint, names),
             }))}
           />
+          <SelectField
+            label="Stream mode"
+            name="screenContentMode"
+            value={contentMode}
+            disabled={busy}
+            onValueChange={(value) => {
+              if (value === 'auto' || value === 'text' || value === 'motion') {
+                setContentMode(value);
+              }
+            }}
+            options={[
+              { value: 'auto', label: 'Auto (H.264 + sharp text)' },
+              { value: 'text', label: 'Code & Text (Sharpness priority)' },
+              { value: 'motion', label: 'Motion & Video (60 FPS H.264)' },
+            ]}
+          />
           {!choices.length && (
             <p>
               Connect to a paired device over LAN or Bluetooth + Wi-Fi P2P
@@ -1002,11 +1253,11 @@ export function ScreenSession({
           End session
         </button>
       )}
-      {image && (
+      {(image || videoDims) && (
         <div className="screen-viewer">
           <div className="screen-viewer-toolbar">
             <span>
-              {image.width} × {image.height}
+              {(videoDims ?? image)?.width} × {(videoDims ?? image)?.height}
             </span>
             {session?.direction === 'view' && (
               <button
@@ -1043,7 +1294,13 @@ export function ScreenSession({
             role="region"
             aria-label="Shared screen viewport"
           >
-            {image.patch ? (
+            <canvas
+              ref={videoCanvas}
+              hidden={!videoDims}
+              aria-label="Shared video stream from paired device"
+              style={{ width: '100%', height: 'auto', display: videoDims ? 'block' : 'none' }}
+            />
+            {!videoDims && image && (image.patch ? (
               <svg
                 viewBox={`0 0 ${image.width} ${image.height}`}
                 role="img"
@@ -1069,9 +1326,12 @@ export function ScreenSession({
                 height={image.height}
                 alt="Shared screen from paired device"
               />
-            )}
+            ))}
           </div>
         </div>
+      )}
+      {!image && !videoDims && session?.direction === 'view' && (
+        <canvas ref={videoCanvas} hidden style={{ display: 'none' }} />
       )}
     </div>
   );

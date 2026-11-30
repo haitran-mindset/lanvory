@@ -121,14 +121,23 @@ export function ScreenPreview({
     setMessage('');
     const request = ++generation.current;
     try {
-      if (!(await window.lanvory.selectScreenPreviewSource(selection)))
-        throw new Error('Source unavailable');
+      let ok = await window.lanvory.selectScreenPreviewSource(selection);
       if (request !== generation.current) return;
+      if (!ok) {
+        const refreshed = await window.lanvory.screenPreviewSources();
+        if (request !== generation.current) return;
+        if (refreshed.status === 'ready') {
+          setSources(refreshed.sources);
+          ok = await window.lanvory.selectScreenPreviewSource(selection);
+          if (request !== generation.current) return;
+        }
+      }
+      if (!ok) throw new Error('Source unavailable');
       const videoConstraints = {
         width: { ideal: 3840 },
         height: { ideal: 2160 },
         resizeMode: 'none',
-        frameRate: { ideal: 30, max: 30 },
+        frameRate: { ideal: 60, max: 60 },
       };
       const capture = await navigator.mediaDevices.getDisplayMedia({
         video: videoConstraints,

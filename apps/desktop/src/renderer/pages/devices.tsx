@@ -106,8 +106,8 @@ export function DevicesPage({ response, retrying, visible, incomingPairingEnable
               { icon: ShieldCheck, count: counts.trusted, label: 'Trusted devices', sub: 'Paired & verified', action: () => {
                 setFilter('all');
                 const el = document.getElementById('trusted-heading');
-                el?.scrollIntoView({ behavior: 'smooth' });
-                el?.focus();
+                el?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                el?.focus({ preventScroll: true });
               }, ariaLabel: 'View paired devices' },
             ] as const).map(({ icon: Icon, count, label, sub, action, ariaLabel }) => (
               <button

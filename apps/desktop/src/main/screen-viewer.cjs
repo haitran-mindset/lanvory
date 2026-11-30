@@ -120,6 +120,15 @@ function createScreenViewer() {
         baseFrame: reply.baseFrame,
         region: reply.region,
       };
+    } else if (
+      reply.frame.startsWith('TFZIM') &&
+      typeof reply.baseFrame === 'string' &&
+      reply.baseFrame.length <= 4 * Math.ceil((640 * 1024) / 3)
+    ) {
+      frame = {
+        frame: reply.frame,
+        baseFrame: reply.baseFrame,
+      };
     }
     latest = { id, frame };
     if (!entry || entry.id !== id || entry.window.isDestroyed()) return;

@@ -130,11 +130,13 @@ export function SyncPanel({
   ownerId,
   routes,
   onRoute,
+  screenSessionActive,
 }: {
   visible: boolean;
   ownerId?: string;
   routes?: Record<string, PeerRoute>;
   onRoute?(route: PeerRoute): void;
+  screenSessionActive?: boolean;
 }) {
   const { notify } = useNotifications();
   const [folders, setFolders] = useState<SyncFolder[] | null>();
@@ -531,7 +533,7 @@ export function SyncPanel({
     if (activeAuto.length === 0) return;
 
     const timer = setInterval(() => {
-      if (autoSyncRunning.current || busy) return;
+      if (autoSyncRunning.current || busy || screenSessionActive) return;
       autoSyncRunning.current = true;
       void (async () => {
         try {
@@ -569,6 +571,7 @@ export function SyncPanel({
     grants,
     routes,
     busy,
+    screenSessionActive,
   ]);
 
   async function togglePause(folder: SyncFolder) {

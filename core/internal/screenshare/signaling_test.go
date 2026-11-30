@@ -357,3 +357,42 @@ func TestLosslessScreenFramesAreBoundedAndRequireUHD(t *testing.T) {
 		t.Fatal("accepted a PNG outside the UHD dimension limit")
 	}
 }
+
+func TestH264ScreenFramesAndActiveState(t *testing.T) {
+	now := time.Unix(1_700_000_000, 0)
+	m := New()
+	m.now = func() time.Time { return now }
+	trusted := func(peer string) bool { return peer == "sender" }
+	id := "0123456789abcdef0123456789abcdef"
+	if m.Active() {
+		t.Fatal("expected inactive manager before session")
+	}
+	if _, err := m.Handle("sender", Request{Action: "offer", ID: id, Offer: JPEGFormat, HD: true, UHD: true, CreatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Decide(id, true, UHDJPEGFormat); err != nil {
+		t.Fatal(err)
+	}
+	if !m.Active() {
+		t.Fatal("expected active manager after acceptance")
+	}
+	keyFrame := append([]byte("LVH1\x01\x07\x80\x04\x38\x00\x02\xaa\xbb"), []byte{0x01, 0x02, 0x03}...)
+	if _, err := m.Handle("sender", Request{Action: "frame", ID: id, Sequence: 1, Frame: keyFrame, Stream: true, Binary: true}); err != nil {
+		t.Fatal(err)
+	}
+	deltaFrame := append([]byte("LVH1\x00\x07\x80\x04\x38\x00\x00"), []byte{0x04, 0x05}...)
+	if _, err := m.Handle("sender", Request{Action: "frame", ID: id, Sequence: 2, Frame: deltaFrame, Stream: true, Binary: true}); err != nil {
+		t.Fatal(err)
+	}
+	view := m.View(id, 0, trusted)
+	if !bytes.Equal(view.Frame, deltaFrame) || !bytes.Equal(view.BaseFrame, keyFrame) {
+		t.Fatalf("expected delta frame with keyframe BaseFrame, got %+v", view)
+	}
+	if _, ok := validH264Frame([]byte("LVH1\x01\x00\x00\x04\x38\x00\x00\x01")); ok {
+		t.Fatal("accepted zero-width H264 frame")
+	}
+	now = now.Add(frameTimeout + time.Second)
+	if m.Active() {
+		t.Fatal("expected inactive manager after frame timeout")
+	}
+}

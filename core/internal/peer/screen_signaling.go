@@ -140,6 +140,7 @@ func (l *Listener) receiveScreenSignal(session *tls.Conn, remote netip.Addr) {
 			reply.Still = true
 			reply.Lossless = reply.Answer == screenshare.UHDJPEGFormat
 			reply.Regions = reply.Lossless
+			reply.H264 = reply.Lossless
 		}
 		if output.Encode(reply) != nil || request.Action != "frame" || !request.Stream || reply.State != "accepted" {
 			return

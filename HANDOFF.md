@@ -718,6 +718,17 @@ Implemented the requested `POST_MVP` expansion across Go core, CLI, Electron IPC
   - Added `toast` and `record` options to `NotificationsProvider` (`apps/desktop/src/renderer/components/notifications.tsx`) and centered `.toast-card` vertically (`app.css`). Incoming requests (`Incoming pairing request`, `Shared clipboard updated`, `File request`) record only in the Notification Center (`toast: false, record: true`), while local CRUD/action confirmations show as toast messages without polluting the Notification Center.
 - **Verification**: `go build -o ../bin/lanvory ./cmd/lanvory && go build -o ../bin/lanvoryd ./cmd/lanvoryd`, `go vet ./internal/... ./cmd/...`, and `cd apps/desktop && pnpm typecheck && pnpm build` passed with exit code `0`.
 
+## Screen Sharing H.264 (`LVH1`), Content Modes, and UI Fixes
+
+- **Hardware-Accelerated H.264 (`LVH1`) & Content-Aware Streaming** (`core/internal/screenshare/signaling.go`, `core/internal/peer/screen_signaling.go`, `apps/desktop/src/renderer/features/screen-sharing/screen-video.ts`, `screen-session.tsx`, `apps/desktop/src/main/screen-viewer.cjs`, `screen-viewer.js`):
+  - Added `Reply.H264`, `validH264Frame` (`LVH1` binary framing), keyframe `BaseFrame` caching for mid-stream recovery, `Manager.Active()`, and unit test `TestH264ScreenFramesAndActiveState`.
+  - Added WebCodecs `VideoEncoder`/`VideoDecoder` (`prefer-hardware`, `latencyMode: 'realtime'`, `optimizeForLatency: true`) in both the embedded viewer and the separate `Open viewer` window, with automatic fallback to JPEG, `LVR1` region updates, and PNG still frames.
+  - Added **Stream mode** (`Auto (H.264 + sharp text)`, `Code & Text (Sharpness priority)` with 350 ms lossless PNG snap, and `Motion & Video (60 FPS H.264)` with 60 fps `getDisplayMedia` capture and adaptive `60 → 30 → 24 → 18 → 12 fps` pacing), plus `MediaStreamTrack.contentHint` and background `Auto-sync` deferral (`apps/desktop/src/renderer/features/sync/sync.tsx`, `app/index.tsx`) while a screen-sharing session is active.
+- **Screen Preview & Devices UI Fixes**:
+  - Removed the brittle `!request.userGesture` check after async IPC in `apps/desktop/src/main/screen-preview.cjs` while preserving `selected` expiry, `allowedFrame`, and `confirmPreview` consent, and updated `apps/desktop/src/renderer/features/screen-sharing/screen-preview.tsx` to automatically refresh sources if hide/minimize cleared the main-process map.
+  - Updated **Trusted devices** card click in `apps/desktop/src/renderer/pages/devices.tsx` to use `scrollIntoView({ behavior: 'smooth', block: 'nearest' })` and `focus({ preventScroll: true })` to prevent overscrolling into blank space.
+- **Verification**: `gofmt -l core`, `go test -count=1 ./internal/screenshare/... ./internal/peer/...`, `go test ./...`, `node --check` on main/viewer scripts, `tsc --noEmit`, and `vite build --base ./` all passed with exit code `0`.
+
 ## Open verification gates
 
 | Task | Available evidence | Missing evidence and prerequisites |
