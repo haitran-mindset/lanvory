@@ -1,3 +1,13 @@
+export type BrowserSession = {
+  id: string;
+  kind: 'file' | 'screen' | 'service';
+  name: string;
+  expiresAt: number;
+  url: string;
+  completed: number;
+  viewers: { id: number; name: string; state: 'pending' | 'approved' | 'denied' }[];
+};
+
 export type ScreenSource = {
   id: string;
   name: string;
@@ -67,6 +77,12 @@ export interface DesktopApi {
   serviceSnapshot(): Promise<unknown>;
   serviceAction(action: string, input: Record<string, string>): Promise<{ ok: boolean; error?: string }>;
   decideFile(id: string, allow: boolean): Promise<boolean>;
+  browserStart(kind: BrowserSession['kind'], serviceId?: string): Promise<BrowserSession | { error: string } | null>;
+  browserStatus(): Promise<BrowserSession | null>;
+  browserStop(): Promise<void>;
+  browserViewer(sessionId: string, id: number, approve: boolean): Promise<BrowserSession | null>;
+  browserFrame(id: string, bytes: Uint8Array): Promise<boolean>;
+  browserCopy(): Promise<boolean>;
   selectFile(): Promise<string | string[] | null>;
   selectFolder(): Promise<string[] | null>;
   selectDroppedFile(file: File): Promise<string | null>;

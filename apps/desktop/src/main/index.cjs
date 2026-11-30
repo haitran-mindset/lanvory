@@ -1,4 +1,5 @@
 const { app, BrowserWindow, clipboard, desktopCapturer, dialog, ipcMain, Notification, nativeTheme, shell, systemPreferences } = require('electron');
+const { createBrowserAccess } = require('./browser-access.cjs');
 const { createScreenStream } = require('./screen-stream.cjs');
 const { createScreenViewer } = require('./screen-viewer.cjs');
 const { createScreenSourceFinder, installScreenPreview } = require('./screen-preview.cjs');
@@ -21,6 +22,13 @@ const findScreenSources = createScreenSourceFinder({
 const index = path.join(__dirname, '../../dist/index.html');
 const screenSender = createScreenStream(path.join(bundle, 'lanvory'));
 const screenViewer = createScreenStream(path.join(bundle, 'lanvory'));
+const browserAccess = createBrowserAccess({
+  readListener,
+  readService: async (id) => {
+    const { stdout } = await exec(path.join(bundle, 'lanvory'), ['services', 'list'], { timeout: 4000, maxBuffer: 131072 });
+    return JSON.parse(stdout).find((service) => service.id === id)?.target;
+  },
+});
 let window;
 let daemon;
 let stopping = false;
@@ -264,8 +272,8 @@ function createWindow(show = true) {
       window.hide();
     }
   });
-  window.webContents.on('render-process-gone', () => { menuBar?.setScreenSharing(false); screenViewerWindow?.reset(); });
-  window.on('closed', () => { screenViewerWindow?.reset(); menuBar?.setScreenSharing(false); screenPreview = undefined; window = undefined; selectedFiles = []; activeSend?.abort(); });
+  window.webContents.on('render-process-gone', () => { browserAccess.stop(); menuBar?.setScreenSharing(false); screenViewerWindow?.reset(); });
+  window.on('closed', () => { browserAccess.stop(); screenViewerWindow?.reset(); menuBar?.setScreenSharing(false); screenPreview = undefined; window = undefined; selectedFiles = []; activeSend?.abort(); });
   return window.loadFile(index);
 }
 
@@ -541,6 +549,7 @@ if (!app.requestSingleInstanceLock()) {
       assertTrustedFrame(event);
       const args = ['network', 'listener'];
       if (action === 'stop') {
+        browserAccess.stop();
         args.push('stop');
       } else if (action === 'start' && typeof adapter === 'string' && /^[a-zA-Z0-9_.-]{1,32}$/.test(adapter)
           && typeof bind === 'string' && /^(?:[0-9]{1,3}\.){3}[0-9]{1,3}:[0-9]{1,5}$/.test(bind)
@@ -575,6 +584,7 @@ if (!app.requestSingleInstanceLock()) {
       assertTrustedFrame(event);
       if (typeof adapter !== 'string' || !/^[a-zA-Z0-9_.-]{1,32}$/.test(adapter)
           || typeof approved !== 'boolean') return false;
+      if (!approved) browserAccess.stop();
       return exec(path.join(bundle, 'lanvory'), ['network', approved ? 'approve' : 'revoke', adapter], {
         timeout: 4000, maxBuffer: 4096,
       }).then(() => true, () => false);
@@ -805,6 +815,56 @@ if (!app.requestSingleInstanceLock()) {
       if (typeof id !== 'string' || !/^[a-f0-9]{32}$/.test(id) || typeof allow !== 'boolean') return false;
       return exec(path.join(bundle, 'lanvory'), ['files', allow ? 'approve' : 'decline', id],
         { timeout: 4000, maxBuffer: 4096 }).then(() => true, () => false);
+    });
+    ipcMain.handle('lanvory:browser-start', async (event, kind, serviceId) => {
+      assertTrustedFrame(event);
+      if (!['file', 'screen', 'service'].includes(kind)) return { error: 'Invalid session type.' };
+      const canStart = () => !stopping && window?.webContents === event.sender;
+      let filePath;
+      try {
+        if (kind === 'screen' && !screenPreview) return { error: 'Screen sharing is unavailable.' };
+        if (kind === 'file') {
+          if (filePickerOpen) return null;
+          filePickerOpen = true;
+          try {
+            const result = await dialog.showOpenDialog(window, { properties: ['openFile'] });
+            if (result.canceled || !canStart()) return null;
+            [filePath] = result.filePaths;
+            if (!filePath) return null;
+          } finally {
+            filePickerOpen = false;
+          }
+        }
+        if (kind === 'service' && (typeof serviceId !== 'string' || !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(serviceId)))
+          return { error: 'Choose a registered local HTTP service.' };
+        return await browserAccess.start(kind, kind === 'service' ? serviceId : filePath, canStart);
+      } catch (error) {
+        return { error: error.code ? 'Could not open a local browser session.' : error.message };
+      }
+    });
+    ipcMain.handle('lanvory:browser-status', (event) => {
+      assertTrustedFrame(event);
+      return browserAccess.status();
+    });
+    ipcMain.handle('lanvory:browser-stop', (event) => {
+      assertTrustedFrame(event);
+      browserAccess.stop();
+    });
+    ipcMain.handle('lanvory:browser-viewer', (event, sessionId, id, approve) => {
+      assertTrustedFrame(event);
+      if (!Number.isSafeInteger(id) || typeof approve !== 'boolean') return null;
+      return browserAccess.decide(sessionId, id, approve);
+    });
+    ipcMain.handle('lanvory:browser-frame', (event, id, bytes) => {
+      assertTrustedFrame(event);
+      return browserAccess.frame(id, bytes);
+    });
+    ipcMain.handle('lanvory:browser-copy', (event) => {
+      assertTrustedFrame(event);
+      const session = browserAccess.status();
+      if (!session) return false;
+      clipboard.writeText(session.url);
+      return true;
     });
     ipcMain.handle('lanvory:select-file', async (event) => {
       assertTrustedFrame(event);
@@ -1521,6 +1581,7 @@ if (!app.requestSingleInstanceLock()) {
     void offerDesktopUpdate();
   }).catch(failStartup);
   app.on('before-quit', (event) => {
+    browserAccess.stop();
     screenSender.close();
     screenViewer.close();
     if (quitWait) {

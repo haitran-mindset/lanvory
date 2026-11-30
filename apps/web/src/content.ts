@@ -1,5 +1,5 @@
 import {
-  Bluetooth, Fingerprint, FolderSync, FolderUp, HardDrive, KeyRound, Laptop, LockKeyhole, Monitor, Network, Radar, ScreenShare, ShieldCheck, SlidersHorizontal, Unplug,
+  Bluetooth, Fingerprint, FolderSync, FolderUp, Globe, HardDrive, KeyRound, Laptop, LockKeyhole, Monitor, Network, Radar, ScreenShare, ShieldCheck, SlidersHorizontal, Unplug,
 } from 'lucide-react'
 
 export const features = [
@@ -13,7 +13,6 @@ export const features = [
     id: 'screen-sharing',
     title: 'Screen Sharing',
     icon: ScreenShare,
-    status: 'macOS',
     description:
       'Share a window or display directly with a paired Mac over LAN or Bluetooth + Wi-Fi P2P, without an internet relay.',
     highlights: [
@@ -25,7 +24,20 @@ export const features = [
     guide: 'docs/protocols/screen-sharing.md',
   },
   {
-    id: 'live-resource-mount', title: 'Live Resource Mount', icon: HardDrive, status: 'Prototype',
+    id: 'browser-access',
+    title: 'Browser Access',
+    icon: Globe,
+    description: 'Let a guest on the same LAN download a file, watch a shared screen, or open a registered local HTTP service from their browser.',
+    highlights: [
+      'Share a temporary link or QR code without asking guests to install Lanvory',
+      'Approve named guests before they can watch your screen or open a service',
+      'End a session anytime. Links expire after 10 minutes',
+    ],
+    flow: ['Choose what to share', 'Send a link or QR', 'Guest opens in a browser'],
+    guide: 'docs/protocols/browser-access.md',
+  },
+  {
+    id: 'live-resource-mount', title: 'Live Resource Mount', icon: HardDrive,
     description: 'Browse shared folders and stream large videos, audio, or documents on demand—without copying the entire folder.',
     highlights: ['Stream videos & files instantly on demand', 'Choose view-only or editable access per device', 'Optional Finder integration on macOS'],
     flow: ['Shared folder', 'Stream on demand', 'Browse / Preview'],
@@ -161,6 +173,14 @@ export const copy = {
       'Yes. Enable Discoverable on the receiving Mac, then scan and connect from the sender. Bluetooth helps discover the device, and direct Wi-Fi carries the encrypted screen stream.',
     ],
     [
+      'Does a guest need to install Lanvory?',
+      'With Browser Access, guests use a browser on the same LAN. The host sends a temporary link or QR code. File links allow a direct download, while screen and service guests enter a name and wait for approval.',
+    ],
+    [
+      'Can I share a local web app through Browser Access?',
+      'Register the HTTP app in Services using its loopback address and port, then choose it in Browser Access → Share service. Browser Access uses unencrypted HTTP on a trusted LAN. WebSocket connections are currently unsupported.',
+    ],
+    [
       'Can the viewer control the shared Mac?',
       'Screen Sharing is currently view-only. Optional mouse and keyboard control with separate approval is on the roadmap.',
     ],
@@ -183,10 +203,10 @@ export const copy = {
     },
     {
       phase: 'Current focus',
-      title: 'Screen Sharing quality & reliability',
+      title: 'Screen Sharing and Browser Access validation',
       icon: Network,
       description:
-        'Test two Macs over LAN and direct Wi-Fi. Measure image clarity, time to first frame, and delay during scrolling and clicks. Verify that either device can stop sharing.',
+        'Measure Screen Sharing clarity and latency on two Macs. Test Browser Access on mobile and desktop browsers, including QR downloads, guest approval, and revocation.',
     },
     {
       phase: 'Next', title: 'Signed macOS releases', icon: ShieldCheck,
@@ -232,6 +252,10 @@ export const securityControls = [
   {
     title: 'Encrypted peer connections', icon: LockKeyhole,
     description: 'Peer connections use TLS 1.3. Both devices verify each other’s saved identities before opening a trusted session.',
+  },
+  {
+    title: 'Temporary browser access', icon: Globe,
+    description: 'Browser Access uses unencrypted HTTP on a trusted LAN. Links expire after 10 minutes, and screen or service guests need individual approval. People with a file link can download the selected file before the session ends.',
   },
   {
     title: 'Local identity keys', icon: KeyRound,
@@ -314,7 +338,7 @@ export const technicalArchitecture = {
 export const comparison = {
   title: 'One workspace for your local devices.',
   intro:
-    'Compare how Lanvory handles file transfer, folder sync, private access, and Screen Sharing.',
+    'Compare Lanvory workflows for files, folders, services, screen sharing, and browser guests.',
   note: 'Note: Comparison details are for reference only and summarize typical workflows; capabilities of third-party tools may vary by version and platform.',
   stack: [
     {
@@ -347,9 +371,15 @@ export const comparison = {
       role: 'Screen Sharing',
       capability: 'Direct view-only sessions between paired Macs',
     },
+    {
+      id: 'browser-access',
+      replaces: 'Browser Access',
+      role: 'Guest sharing',
+      capability: 'Temporary link or QR for guests on the same LAN',
+    },
   ],
   metrics: [
-    { value: '5', label: 'Workflow comparisons' },
+    { value: '6', label: 'Workflow comparisons' },
     { value: '0', label: 'Cloud accounts needed' },
     { value: 'LAN + P2P', label: 'Works even without a router' },
   ],
@@ -413,6 +443,16 @@ export const comparison = {
           'Built for remote access and support workflows',
           'Choose a window or display and open it in a separate viewer or full screen',
         ],
+      ],
+    },
+    {
+      id: 'browser-access',
+      name: 'Paired-device sharing',
+      summary: 'Compare the two ways Lanvory shares resources on a local network.',
+      pairs: [
+        ['Both devices run Lanvory and verify their pairing', 'The host sends a temporary link or QR code to the guest’s browser'],
+        ['Send files with recipient approval, invite a paired Mac to view a screen, or grant access to a service', 'Guests download a selected file directly. Screen and HTTP service access requires individual host approval'],
+        ['Paired connections use mutual TLS over LAN or direct Wi-Fi P2P', 'Guest sessions use HTTP on the same LAN, expire after 10 minutes, and can be ended early'],
       ],
     },
   ],

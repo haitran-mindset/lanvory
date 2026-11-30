@@ -488,11 +488,6 @@ export function App() {
                       <feature.icon size={16} aria-hidden="true" />
                     </span>
                     <span className="features-rail-title">{feature.title}</span>
-                    {"status" in feature && (
-                      <span className="features-rail-badge">
-                        {feature.status}
-                      </span>
-                    )}
                   </button>
                 );
               })}
@@ -527,14 +522,7 @@ export function App() {
                         <Icon size={24} aria-hidden="true" />
                       </span>
                       <div>
-                        <div className="flex flex-wrap items-center gap-2.5">
-                          <h3>{current.title}</h3>
-                          {"status" in current && (
-                            <span className="features-rail-badge">
-                              {current.status}
-                            </span>
-                          )}
-                        </div>
+                        <h3>{current.title}</h3>
                         <p>{current.description}</p>
                       </div>
                     </div>
@@ -571,7 +559,7 @@ export function App() {
                         className="mt-3 inline-flex items-center gap-1.5 text-sm text-primary underline-offset-4 hover:underline"
                         href={`${githubUrl}/blob/main/${current.guide}`}
                       >
-                        Read the Screen Sharing guide{" "}
+                        {"Read about "}{current.title}{" "}
                         <ArrowUpRight size={14} aria-hidden="true" />
                       </a>
                     )}
@@ -640,7 +628,7 @@ export function App() {
                 <div className="compare-duel" role="tabpanel">
                   <div className="compare-duel-head">
                     <div>
-                      <span className="compare-pane-kicker">Compared with</span>
+                      <span className="compare-pane-kicker">{current.id === "browser-access" ? "With Lanvory installed" : "Compared with"}</span>
                       <h3>{current.name}</h3>
                     </div>
                     <span className="compare-vs-pill" aria-hidden="true">
@@ -648,9 +636,9 @@ export function App() {
                     </span>
                     <div className="sm:text-right">
                       <span className="compare-pane-kicker is-emerald">
-                        With Lanvory
+                        {current.id === "browser-access" ? "For guests on LAN" : "With Lanvory"}
                       </span>
-                      <h3>One Private Workspace</h3>
+                      <h3>{current.id === "browser-access" ? "Browser Access" : "One Private Workspace"}</h3>
                     </div>
                   </div>
 
@@ -658,7 +646,7 @@ export function App() {
                     {current.pairs.map(([limitation, upgrade]) => (
                       <li key={limitation} className="compare-duel-row">
                         <div className="compare-duel-cell is-them">
-                          {current.id !== "teamviewer" && (
+                          {current.id !== "teamviewer" && current.id !== "browser-access" && (
                             <X
                               size={15}
                               className="shrink-0 text-[#c97a7a]"

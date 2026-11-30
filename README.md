@@ -110,6 +110,7 @@ xattr -cr /Applications/Lanvory.app
 | **Verified Pairing & Trust**            | Ed25519 device identity (`~/.lanvory/identity.key`), mutual TLS 1.3 + QUIC (with TCP fallback), and TLS-bound confirmation codes verified on both devices.                                              |
 | **File Transfer (Drop)**                | Single-file offers with explicit recipient approval, streaming SHA-256 verification, atomic writes to `~/.lanvory/inbox`, cancellation, and persisted history.                                          |
 | **Screen Sharing** | Share one window or display with a paired Mac over LAN. The viewer approves each session. See [Screen Sharing](docs/protocols/screen-sharing.md). |
+| **Browser Access** | Share a file, a view-only screen, or a registered HTTP service with a browser on the same LAN. See [Browser Access](docs/protocols/browser-access.md). |
 | **Folder Sync**                         | Send-only, receive-only, and two-way folder synchronization with SHA-256 change detection and conflict copies.                                                                                          |
 | **Live Resource Mount**                 | Share local folders with trusted peers as live WebDAV volumes (`lanvory-mount/1` over mTLS) with read-only or read-write access grants.                                                                 |
 | **Service Bridge & Tunnels**            | Expose local loopback TCP services to trusted peers and access them through local loopback client tunnels with timed or revocable grants.                                                               |
@@ -284,9 +285,17 @@ Verify, ping, pair, and manage trusted peers:
 
 ### Screen Sharing
 
-On both Macs, enable LAN, pair the devices, and open **Workspace → Screen Sharing**. Select and preview a window or display on the sender, then invite the viewer. The viewer selects **Accept**. Either side can end the session.
+On both Macs, enable LAN, pair the devices, and open **Workspace → Screen Sharing** with **⌘9** or **Ctrl+9**. Select and preview a window or display on the sender, then invite the viewer. The viewer selects **Accept**. Either side can end the session.
 
 See the [Screen Sharing guide](docs/protocols/screen-sharing.md) and [expansion roadmap](ROADMAP.md#screen-sharing-roadmap).
+
+### Browser Access
+
+Open **Workspace → Browser Access** with **⌘8** or **Ctrl+8**. Turn on Local Network, choose what to share, and send the guest a temporary link or QR code. Guests request approval before viewing a screen or opening a service. See the [Browser Access guide](docs/protocols/browser-access.md).
+
+### Activity & Insights
+
+Press **⌘0** or **Ctrl+0** to open **Activity & Insights**. Review live upload and download rates, seven-day traffic totals, activity by device, and authenticated connection latency. See [Activity & Insights architecture](docs/architecture/overview.md#activity--insights).
 
 ### Live Resource Mount & Folder Sync
 

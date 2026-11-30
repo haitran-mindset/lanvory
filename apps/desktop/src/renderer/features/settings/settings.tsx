@@ -568,6 +568,9 @@ export function SettingsPanel({ name, onRename, textSize, onTextSizeChange, them
                 <div><dt>Services</dt><dd><kbd>⌘ 3</kbd> / <kbd>Ctrl+3</kbd></dd></div>
                 <div><dt>Network</dt><dd><kbd>⌘ 4</kbd> / <kbd>Ctrl+4</kbd></dd></div>
                 <div><dt>Settings</dt><dd><kbd>⌘ 5</kbd> / <kbd>Ctrl+5</kbd></dd></div>
+                <div><dt>Browser Access</dt><dd><kbd>⌘ 8</kbd> / <kbd>Ctrl+8</kbd></dd></div>
+                <div><dt>Screen Sharing (macOS)</dt><dd><kbd>⌘ 9</kbd> / <kbd>Ctrl+9</kbd></dd></div>
+                <div><dt>Activity &amp; Insights</dt><dd><kbd>⌘ 0</kbd> / <kbd>Ctrl+0</kbd></dd></div>
                 <div><dt>Cancel / Close</dt><dd><kbd>Esc</kbd></dd></div>
               </dl>
             </div>

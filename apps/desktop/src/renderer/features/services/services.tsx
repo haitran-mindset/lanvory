@@ -207,7 +207,7 @@ export function Services({
           <PanelHeading
             icon={Server}
             title="Share from this device"
-            description="Add an app running here, then grant access to a paired device."
+            description="Register an app running on this device to share it on your local network."
           />
           <form
             className="trust-form"

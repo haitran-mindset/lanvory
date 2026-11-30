@@ -37,9 +37,21 @@ See [local IPC](../protocols/ipc.md), [peer permissions](../security/permissions
 
 ## Activity & Insights
 
+Press **⌘0** or **Ctrl+0** while Lanvory is focused, or search **Go to Activity & Insights** in the Command Palette.
+
 The daemon counts sent and received application-protocol bytes for File Transfer, Folder Sync, Live Resources, and Screen Sharing after peer TLS authentication. The totals include protocol messages and partially completed operations. They exclude TLS, QUIC and IP overhead, retransmissions, and traffic outside those features. Daily aggregates are stored locally for seven calendar days with feature and peer fingerprint. No traffic payloads are saved by the meter. The live rate uses daemon counters sampled every two seconds while the page is open.
 
 Connection Quality measures an authenticated challenge/echo after the TLS handshake, on the selected LAN TCP route or active Wi-Fi P2P bridge. For older mutually paired peers that only support the verification protocol, Activity & Insights shows authenticated connection time, including TLS setup, as a separate metric. The echo sample includes TCP and peer processing time and does not estimate radio signal strength.
+
+## Browser Access
+
+See the [Browser Access guide](../protocols/browser-access.md) for the desktop and guest workflows.
+
+The desktop can share one selected file, macOS window or display, or registered local HTTP service with browsers on the same approved LAN. The host creates an on-demand HTTP listener bound to the current LAN IPv4 address and checks the client subnet. Its random link key is carried in the URL fragment, and the guest page sends it back only in authorization headers or the download form. QR codes are generated locally. Sessions last ten minutes and close when ended, when the LAN listener becomes unavailable, or when the desktop closes.
+
+File sessions stream the selected file from an open descriptor and count completed downloads. A screen viewer receives a separate credential and must be approved individually. The host can revoke that credential or end the whole session. Browser screen sessions keep only the latest JPEG or PNG frame in memory and expose neither audio nor input control. Browser Access uses unencrypted HTTP and is intended for trusted local networks. The paired-device protocols continue to use their own authenticated transports.
+
+For **Share service**, the host picks a registered loopback HTTP service by ID. Named guests first request approval, then receive a session-scoped browser credential. Requests are forwarded only to the selected loopback endpoint. Ending the session, withdrawing the service from the registry, or revoking a guest removes browser access. The gateway supports ordinary HTTP pages and API requests. WebSocket upgrades and redirects to another origin are outside this flow.
 
 ## Reference decisions
 

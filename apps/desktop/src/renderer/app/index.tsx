@@ -17,6 +17,10 @@ import { DevicesPage } from '../pages/devices';
 import { identitySchema, readIdentity, type IdentityResponse } from '../services/identity';
 import '../styles/app.css';
 
+const BrowserAccess = lazy(async () => ({
+  default: (await import('../features/browser-access/browser-access')).BrowserAccess,
+}));
+
 const ActivityInsights = lazy(async () => ({
   default: (await import('../features/activity/activity')).ActivityInsights,
 }));
@@ -107,15 +111,17 @@ function formatBytesShort(value: number) {
 function App() {
   const [page, setPage] = useState<Page>('Devices');
   const [openedSharing, setOpenedSharing] = useState(false);
+  const [openedBrowser, setOpenedBrowser] = useState(false);
 
   function navigate(next: Page) {
     if (next === 'Sharing') setOpenedSharing(true);
+    if (next === 'Browser Access') setOpenedBrowser(true);
     setPage(next);
   }
 
   return (
     <NotificationsProvider onNavigate={navigate}>
-      <AppContent page={page} openedSharing={openedSharing} navigate={navigate} />
+      <AppContent page={page} openedSharing={openedSharing} openedBrowser={openedBrowser} navigate={navigate} />
     </NotificationsProvider>
   );
 }
@@ -123,10 +129,12 @@ function App() {
 function AppContent({
   page,
   openedSharing,
+  openedBrowser,
   navigate,
 }: {
   page: Page;
   openedSharing: boolean;
+  openedBrowser: boolean;
   navigate(next: Page): void;
 }) {
   const { notify } = useNotifications();
@@ -177,10 +185,12 @@ function AppContent({
   const [retrying, setRetrying] = useState(false);
   const identity = response?.device;
   const [screenSessionActive, setScreenSessionActive] = useState(false);
+  const [browserCapture, setBrowserCapture] = useState(false);
+  const [peerCapture, setPeerCapture] = useState(false);
 
   useEffect(() => {
-    void window.lanvory.setScreenSessionActive(screenSessionActive).catch(() => {});
-  }, [screenSessionActive]);
+    void window.lanvory.setScreenSessionActive(screenSessionActive || browserCapture).catch(() => {});
+  }, [screenSessionActive, browserCapture]);
   const [screenSharingAvailable, setScreenSharingAvailable] = useState(false);
 
   useEffect(() => {
@@ -261,6 +271,15 @@ function AppContent({
         } else if (event.key === '7') {
           event.preventDefault();
           navigate('Live Resources');
+        } else if (event.key === '8') {
+          event.preventDefault();
+          navigate('Browser Access');
+        } else if (event.key === '9' && screenSharingAvailable) {
+          event.preventDefault();
+          navigate('Screen Sharing');
+        } else if (event.key === '0') {
+          event.preventDefault();
+          navigate('Activity & Insights');
         }
       } else if (event.key === 'Escape') {
         if (paletteOpen) {
@@ -274,7 +293,7 @@ function AppContent({
     }
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [pairingTarget.target, paletteOpen]);
+  }, [pairingTarget.target, paletteOpen, screenSharingAvailable]);
 
   useEffect(() => {
     const update = () => setWindowVisible(!document.hidden);
@@ -480,7 +499,7 @@ function AppContent({
             setResponse({ device: result.data });
             return true;
           }} />
-        ) : page === 'Activity & Insights' ? <Suspense fallback={<p role='status'>Loading activity…</p>}><ActivityInsights key={identity?.id} active={windowVisible && Boolean(identity)} routes={peerRoutes} names={identity ? readPairedNames(identity.id) : {}} /></Suspense> : page === 'Network' ? <NetworkPanel visible={windowVisible} deviceName={identity?.name} routes={peerRoutes} onRoute={rememberRoute} /> : page === 'Sync' ? <SyncPanel visible={windowVisible} ownerId={identity?.id} routes={peerRoutes} onRoute={rememberRoute} screenSessionActive={screenSessionActive} /> : page === 'Live Resources' ? <MountsPanel visible={windowVisible} ownerId={identity?.id} routes={peerRoutes} onRoute={rememberRoute} /> : page === 'Services' ? <Services key={identity?.id} ownerId={identity?.id} visible={windowVisible} routes={peerRoutes} onPair={findDeviceToPair} onRoute={rememberRoute} /> : page === 'Sharing' || page === 'Screen Sharing' ? null : (
+        ) : page === 'Activity & Insights' ? <Suspense fallback={<p role='status'>Loading activity…</p>}><ActivityInsights key={identity?.id} active={windowVisible && Boolean(identity)} routes={peerRoutes} names={identity ? readPairedNames(identity.id) : {}} /></Suspense> : page === 'Network' ? <NetworkPanel visible={windowVisible} deviceName={identity?.name} routes={peerRoutes} onRoute={rememberRoute} /> : page === 'Sync' ? <SyncPanel visible={windowVisible} ownerId={identity?.id} routes={peerRoutes} onRoute={rememberRoute} screenSessionActive={screenSessionActive} /> : page === 'Live Resources' ? <MountsPanel visible={windowVisible} ownerId={identity?.id} routes={peerRoutes} onRoute={rememberRoute} /> : page === 'Services' ? <Services key={identity?.id} ownerId={identity?.id} visible={windowVisible} routes={peerRoutes} onPair={findDeviceToPair} onRoute={rememberRoute} /> : page === 'Sharing' || page === 'Screen Sharing' || page === 'Browser Access' ? null : (
           <DevicesPage incomingPairingEnabled={listener?.pairing === true} response={response} retrying={retrying} visible={windowVisible} scanRevision={scanRevision}
             nearbyCount={nearbyCount} counts={counts} trustRevision={trustRevision} pairingTarget={pairingTarget} routes={peerRoutes}
             onDiscover={discover} onShare={() => navigate('Sharing')} onServices={() => navigate('Services')} onNetwork={() => navigate('Network')} onRetry={() => void retry()}
@@ -490,11 +509,21 @@ function AppContent({
             onTrustChange={() => setTrustRevision((value) => value + 1)} />
         )}
         {openedSharing && <div hidden={page !== 'Sharing'}><Sharing ownerId={identity?.id} onPendingFilesChange={setPendingFiles} visible={windowVisible && page === 'Sharing'} routes={peerRoutes} onPair={findDeviceToPair} onRoute={rememberRoute} onClearP2PRoute={clearP2PRoute} /></div>}
+        {openedBrowser && (
+          <div hidden={page !== 'Browser Access'}>
+            <Suspense fallback={<p role="status">Loading Browser Access…</p>}>
+              <BrowserAccess lanActive={lanActive} screenAvailable={screenSharingAvailable}
+                screenBusy={screenSessionActive || peerCapture} onCaptureChange={setBrowserCapture}
+                onOpenNetwork={() => navigate('Network')} onOpenServices={() => navigate('Services')}
+                visible={page === 'Browser Access'} />
+            </Suspense>
+          </div>
+        )}
         {screenSharingAvailable && (
           <div className="screen-sharing-page" data-background={page !== 'Screen Sharing'}
             inert={page !== 'Screen Sharing'}>
             <ScreenPreview key={identity?.id} routes={peerRoutes} windowVisible={windowVisible}
-              names={identity ? readPairedNames(identity.id) : {}} onSessionActive={setScreenSessionActive} />
+              names={identity ? readPairedNames(identity.id) : {}} onSessionActive={setScreenSessionActive} onCaptureChange={setPeerCapture} captureBlocked={browserCapture} />
           </div>
         )}
         <CommandPalette
@@ -503,10 +532,11 @@ function AppContent({
           commands={[
             { id: 'nav-devices', category: 'Navigate', label: 'Go to Devices', shortcut: '⌘1', run: () => navigate('Devices') },
             { id: 'nav-sharing', category: 'Navigate', label: 'Go to Sharing', shortcut: '⌘2', run: () => navigate('Sharing') },
-            ...(screenSharingAvailable ? [{ id: 'nav-screen-sharing', category: 'Navigate', label: 'Go to Screen Sharing', run: () => navigate('Screen Sharing') }] : []),
+            ...(screenSharingAvailable ? [{ id: 'nav-screen-sharing', category: 'Navigate', label: 'Go to Screen Sharing', shortcut: '⌘9', run: () => navigate('Screen Sharing') }] : []),
             { id: 'nav-sync', category: 'Navigate', label: 'Go to Sync', shortcut: '⌘6', run: () => navigate('Sync') },
             { id: 'nav-mounts', category: 'Navigate', label: 'Go to Live Resources', shortcut: '⌘7', run: () => navigate('Live Resources') },
-            { id: 'nav-activity', category: 'Navigate', label: 'Go to Activity & Insights', run: () => navigate('Activity & Insights') },
+            { id: 'nav-browser-access', category: 'Navigate', label: 'Go to Browser Access', shortcut: '⌘8', run: () => navigate('Browser Access') },
+            { id: 'nav-activity', category: 'Navigate', label: 'Go to Activity & Insights', shortcut: '⌘0', run: () => navigate('Activity & Insights') },
             { id: 'nav-services', category: 'Navigate', label: 'Go to Services', shortcut: '⌘3', run: () => navigate('Services') },
             { id: 'nav-network', category: 'Navigate', label: 'Go to Network', shortcut: '⌘4', run: () => navigate('Network') },
             { id: 'nav-settings', category: 'Navigate', label: 'Go to Settings', shortcut: '⌘5', run: () => navigate('Settings') },

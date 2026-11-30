@@ -5,7 +5,7 @@ Screen Sharing shows one window or display from a Mac on one paired Mac over a s
 ## How to share
 
 1. Pair the Macs and confirm that the viewer has an active route in **Paired devices** on the sender. Use an approved LAN adapter or choose **Connect** in Bluetooth + Wi-Fi P2P discovery to establish the direct route. If a P2P route expires, reconnect before inviting again.
-2. Open **Workspace → Screen Sharing** on both Macs.
+2. Open **Workspace → Screen Sharing** on both Macs. Press **⌘9** or **Ctrl+9** while Lanvory is focused, or search **Go to Screen Sharing** in the Command Palette.
 3. On the sender, choose **Find windows and displays**. If macOS asks for screen recording permission, follow the system prompt. If access is still missing, Lanvory opens System Settings automatically. After enabling access, reopen Lanvory if macOS asks you to, then select a source from the thumbnail grid.
 4. Choose **Start local preview**, then confirm with **Preview**. (If the window was hidden or minimized after listing sources, Lanvory refreshes sources automatically before starting the preview.) Select the viewer under **Share with**, choose a **Stream mode**, and choose **Invite to view**:
    - **Auto (H.264 + sharp text)**: Uses hardware-accelerated H.264 (`LVH1`) for motion (up to 30 fps) and upgrades to a lossless PNG frame when the screen is still for ~750 ms.

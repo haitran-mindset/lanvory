@@ -115,7 +115,7 @@ try {
         const label = /^[a-z0-9-]+$/.test(name) ? name : name.replace(/[^a-zA-Z0-9_.-]/g, '_');
         const filename = name.startsWith('@') ? `${label}-${manifest.version}.txt` : `${label}.txt`;
         const files = await readdir(folder);
-        const license = files.find((file) => /^licen[cs]e(?:\.txt|\.md)?$/i.test(file));
+        const license = files.find((file) => /^licen[cs]e(?:-mit)?(?:\.txt|\.md)?$/i.test(file));
         // Some registry tarballs omit the notice published in their upstream repository.
         const licensePath = license
           ? path.join(folder, license)

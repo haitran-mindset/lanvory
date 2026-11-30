@@ -36,6 +36,12 @@ contextBridge.exposeInMainWorld('lanvory', {
   deleteTransferHistory: (id) => ipcRenderer.invoke('lanvory:delete-transfer-history', id),
   clearTransferHistory: () => ipcRenderer.invoke('lanvory:clear-transfer-history'),
   decideFile: (id, allow) => ipcRenderer.invoke('lanvory:decide-file', id, allow),
+  browserStart: (kind, serviceId) => ipcRenderer.invoke('lanvory:browser-start', kind, serviceId),
+  browserStatus: () => ipcRenderer.invoke('lanvory:browser-status'),
+  browserStop: () => ipcRenderer.invoke('lanvory:browser-stop'),
+  browserViewer: (sessionId, id, approve) => ipcRenderer.invoke('lanvory:browser-viewer', sessionId, id, approve),
+  browserFrame: (id, bytes) => ipcRenderer.invoke('lanvory:browser-frame', id, bytes),
+  browserCopy: () => ipcRenderer.invoke('lanvory:browser-copy'),
   selectFile: () => ipcRenderer.invoke('lanvory:select-file'),
   selectFolder: () => ipcRenderer.invoke('lanvory:select-folder'),
   selectDroppedFile: async (file) => {

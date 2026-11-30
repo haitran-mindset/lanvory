@@ -1,6 +1,6 @@
 {
   "name": "@lanvory/desktop",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "private": true,
   "type": "module",
   "main": "src/main/index.cjs",
@@ -13,6 +13,7 @@
     "@radix-ui/react-checkbox": "^1.4.1",
     "@radix-ui/react-select": "^2.4.1",
     "lucide-react": "^0.468.0",
+    "qrcode": "1.5.4",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "recharts": "^3.11.2",

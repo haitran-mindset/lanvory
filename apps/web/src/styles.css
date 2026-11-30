@@ -196,16 +196,6 @@ body {
   min-width: 0;
 }
 
-.features-rail-badge {
-  padding: .15rem .48rem;
-  border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--color-primary) 35%, var(--color-border));
-  background: color-mix(in srgb, var(--color-selected) 60%, transparent);
-  color: var(--color-primary);
-  font-size: .68rem;
-  font-weight: 600;
-}
-
 .features-stage {
   display: flex;
   flex-direction: column;

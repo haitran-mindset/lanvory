@@ -2,6 +2,7 @@ import { type ReactNode, useLayoutEffect, useRef } from "react";
 import {
   Activity,
   Boxes,
+  Globe,
   HardDrive,
   Layers,
   Monitor,
@@ -22,16 +23,17 @@ const navigation = [
       ["Devices", Monitor],
       ["Sharing", Layers],
       ["Sync", RefreshCw],
-      ["Screen Sharing", ScreenShare],
-      ["Live Resources", HardDrive],
       ["Services", Boxes],
-      ["Activity & Insights", Activity],
+      ["Screen Sharing", ScreenShare],
+      ["Browser Access", Globe],
+      ["Live Resources", HardDrive],
     ],
   },
   {
     label: "System",
     pages: [
       ["Network", Network],
+      ["Activity & Insights", Activity],
       ["Settings", Settings],
     ],
   },

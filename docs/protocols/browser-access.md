@@ -1,0 +1,36 @@
+# Browser Access
+
+Browser Access gives guests on the same local network temporary access to a file, a shared screen, or a registered HTTP service. Guests use a browser without installing Lanvory or pairing a device.
+
+## Open Browser Access
+
+Press **⌘8** on macOS or **Ctrl+8** while Lanvory is focused. You can also select **Browser Access** in the sidebar or search **Go to Browser Access** in the Command Palette.
+
+Turn on **Local Network** on an approved adapter. The guest must be able to reach the host on that LAN. After starting a session, use **Copy link** or ask the guest to scan the QR code.
+
+## Send a file
+
+1. Select **Send a file**, then **Choose file & create link**.
+2. Share the link or QR code with the recipient.
+3. On the guest device, open the link and select **Download file**. The host can see completed downloads.
+
+Anyone on the reachable LAN with the file link can download the selected file until the session ends.
+
+## Share a screen
+
+1. Select **Share screen** and choose **Find windows and displays**. Grant macOS Screen Recording access if prompted.
+2. Choose a source, select a **Stream mode**, and start the screen session.
+3. The guest enters a display name and selects **Request to watch**. Approve the request from the host's viewer list.
+4. The guest can see the received resolution and use **Full screen** where the browser supports it. Browser viewing provides video only, without audio or remote input.
+
+## Share a service
+
+1. Start the HTTP app on the host. For an app at `http://127.0.0.1:3000`, open **Services → Share from this device**. Enter a service name such as `my-app`, the address `127.0.0.1`, and port `3000`, then select **Share service**.
+2. In **Browser Access → Share service**, choose the registered service and select **Create service link**.
+3. The guest opens the link, enters a display name, and selects **Request access**. After you approve, the browser opens the service.
+
+Browser Access forwards requests to the selected loopback HTTP endpoint. WebSocket upgrades and cross-origin HTTP redirects are unsupported. Pairing and service permissions continue to apply to access through the desktop [Service Bridge](bridge.md).
+
+## End a session
+
+A session lasts up to 10 minutes. Select **Revoke** to remove an individual screen or service guest, or **End session** to close access for everyone. Browser Access uses unencrypted HTTP on the LAN, so share links only on a network you trust.
