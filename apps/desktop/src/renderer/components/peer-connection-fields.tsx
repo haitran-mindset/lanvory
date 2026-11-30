@@ -1,3 +1,4 @@
+import { InlineNotice } from './inline-notice';
 import { useEffect, useId, useState } from 'react';
 import { z } from 'zod';
 import { readInterfaces } from '../services/network-interfaces';
@@ -70,25 +71,69 @@ export function PeerConnectionFields({ suggestedEndpoint = '', endpoints = [], e
 
   return (
     <>
-      <label>{endpointLabel}<input name="endpoint" required maxLength={21} value={endpoint} disabled={disabled}
-        list={endpoints.length > 1 ? listId : undefined} placeholder="IPv4 address:port"
-        onChange={(event) => {
-          const value = event.currentTarget.value;
-          setDraft({ suggestion: suggestedEndpoint, value });
-          if (endpointAddress(value) !== address) {
-            setResult(undefined);
-            setChoice('');
-          }
-        }} /></label>
-      {endpoints.length > 1 && <datalist id={listId}>{endpoints.map((value) => <option key={value} value={value} />)}</datalist>}
-      {!endpoint.trim() && <p>Copy the LAN address from the other device’s Network tab.</p>}
-      {endpoint.trim() && !address && <p role="status">Enter a valid IPv4 address and port.</p>}
-      {address && options === undefined && <p role="status">Checking approved local adapters…</p>}
-      {options === null && <p role="status">Unable to verify local adapters. Check Network and reopen the form.</p>}
-      {options?.length === 0 && <p role="status">No approved local adapter can reach this address. Check Network and the device address.</p>}
-      {!!options?.length && <SelectField label={adapterLabel} name="adapter" required
-        placeholder="Choose a local adapter" value={adapter} disabled={disabled}
-        options={options.map((name) => ({ value: name, label: name }))} onValueChange={setChoice} />}
+      <label>
+        {endpointLabel}
+        <input
+          name="endpoint"
+          required
+          maxLength={21}
+          value={endpoint}
+          disabled={disabled}
+          list={endpoints.length > 1 ? listId : undefined}
+          placeholder="IPv4 address:port"
+          onChange={(event) => {
+            const value = event.currentTarget.value;
+            setDraft({ suggestion: suggestedEndpoint, value });
+            if (endpointAddress(value) !== address) {
+              setResult(undefined);
+              setChoice('');
+            }
+          }}
+        />
+      </label>
+      {endpoints.length > 1 && (
+        <datalist id={listId}>
+          {endpoints.map((value) => (
+            <option key={value} value={value} />
+          ))}
+        </datalist>
+      )}
+      {!endpoint.trim() && (
+        <p>Copy the LAN address from the other device’s Network tab.</p>
+      )}
+      {endpoint.trim() && !address && (
+        <InlineNotice
+          message="Enter a valid IPv4 address and port."
+          tone="warning"
+        />
+      )}
+      {address && options === undefined && (
+        <InlineNotice message="Checking approved local adapters…" tone="info" />
+      )}
+      {options === null && (
+        <InlineNotice
+          message="Unable to verify local adapters. Check Network and reopen the form."
+          tone="error"
+        />
+      )}
+      {options?.length === 0 && (
+        <InlineNotice
+          message="No approved local adapter can reach this address. Check Network and the device address."
+          tone="warning"
+        />
+      )}
+      {!!options?.length && (
+        <SelectField
+          label={adapterLabel}
+          name="adapter"
+          required
+          placeholder="Choose a local adapter"
+          value={adapter}
+          disabled={disabled}
+          options={options.map((name) => ({ value: name, label: name }))}
+          onValueChange={setChoice}
+        />
+      )}
     </>
   );
 }

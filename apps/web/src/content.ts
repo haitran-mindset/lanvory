@@ -10,9 +10,17 @@ export const features = [
     flow: ['Pick file', 'Approve on receiver', 'Saved to Inbox'],
   },
   {
-    id: 'screen-sharing', title: 'Screen Sharing', icon: ScreenShare, status: 'macOS',
-    description: 'Show a window or display to one paired Mac over your local network, without an internet relay.',
-    highlights: ['Choose a window or display from local previews', 'The viewer accepts each invitation', 'Either device can end the session'],
+    id: 'screen-sharing',
+    title: 'Screen Sharing',
+    icon: ScreenShare,
+    status: 'macOS',
+    description:
+      'Share a window or display directly with a paired Mac over LAN or Bluetooth + Wi-Fi P2P, without an internet relay.',
+    highlights: [
+      'Preview the source and invite a paired Mac',
+      'View in a separate window or full screen',
+      'Adaptive image quality and per-session consent',
+    ],
     flow: ['Choose a source', 'Invite a paired Mac', 'Accept & view'],
     guide: 'docs/protocols/screen-sharing.md',
   },
@@ -124,36 +132,85 @@ export const copy = {
     ['Send your first file', 'Open Sharing, pick a file and a trusted recipient, then send it. On the receiving device, select Accept file and open the Inbox.'],
   ],
   faq: [
-    ['macOS says Lanvory is damaged or from an unidentified developer?', 'Current builds are ad-hoc signed without Apple notarization. Drag Lanvory.app to Applications, then run "xattr -cr /Applications/Lanvory.app" in Terminal before launching it.'],
-    ['Can I connect without a shared Wi-Fi router?', 'Yes. Enable Bluetooth + P2P in the sidebar to discover nearby devices over Bluetooth Low Energy and connect directly via peer-to-peer Wi-Fi.'],
-    ['Does Lanvory need internet access?', 'Once installed, Lanvory can discover devices, pair, and transfer files over a shared local network or Bluetooth + P2P without an internet connection.'],
-    ['Why can’t I see the other device?', 'Check that both devices have Local Network or Bluetooth + P2P enabled. Some guest Wi-Fi networks isolate devices from each other—in that case, use Bluetooth + P2P.'],
-    ['Can I connect if automatic discovery fails?', 'Yes. In the pairing screen, enter the other device’s local address and Device ID. Both devices still need to be reachable on the same local network.'],
-    ['How do I share my screen?', 'In Lanvory 0.1.6 or later, pair both Macs on the same LAN and open Screen Sharing on both. The sender chooses a source, previews it, and invites the viewer. The viewer selects Accept.'],
-    ['Does Screen Sharing work over Bluetooth + Wi-Fi P2P?', 'Screen Sharing currently uses a shared LAN. Screen streaming over direct Wi-Fi is a separate roadmap milestone.'],
-    ['Where do received files go?', 'After you accept a file, Lanvory verifies it and saves it to the Inbox. Open Sharing and select Open inbox to find it.'],
-    ['When will Windows and Linux be supported?', 'Both are on the roadmap. Release dates for Windows and Linux have yet to be announced.'],
+    [
+      'macOS says Lanvory is damaged or from an unidentified developer?',
+      'Current builds are ad-hoc signed without Apple notarization. Drag Lanvory.app to Applications, then run "xattr -cr /Applications/Lanvory.app" in Terminal before launching it.',
+    ],
+    [
+      'Can I connect without a shared Wi-Fi router?',
+      'Yes. Enable Bluetooth + P2P in the sidebar to discover nearby devices over Bluetooth Low Energy and connect directly via peer-to-peer Wi-Fi.',
+    ],
+    [
+      'Does Lanvory need internet access?',
+      'Once installed, Lanvory can discover devices, pair, and transfer files over a shared local network or Bluetooth + P2P without an internet connection.',
+    ],
+    [
+      'Why can’t I see the other device?',
+      'Check that both devices have Local Network or Bluetooth + P2P enabled. Some guest Wi-Fi networks isolate devices from each other—in that case, use Bluetooth + P2P.',
+    ],
+    [
+      'Can I connect if automatic discovery fails?',
+      'Yes. In the pairing screen, enter the other device’s local address and Device ID. Both devices still need to be reachable on the same local network.',
+    ],
+    [
+      'How do I share my screen?',
+      'Pair the Macs and connect over LAN or Bluetooth + Wi-Fi P2P. In Screen Sharing, choose a window or display, start a preview, and invite the viewer. When they accept, they can open a separate viewer and enter full screen.',
+    ],
+    [
+      'Does Screen Sharing work over Bluetooth + Wi-Fi P2P?',
+      'Yes. Enable Discoverable on the receiving Mac, then scan and connect from the sender. Bluetooth helps discover the device, and direct Wi-Fi carries the encrypted screen stream.',
+    ],
+    [
+      'Can the viewer control the shared Mac?',
+      'Screen Sharing is currently view-only. Optional mouse and keyboard control with separate approval is on the roadmap.',
+    ],
+    [
+      'Where do received files go?',
+      'After you accept a file, Lanvory verifies it and saves it to the Inbox. Open Sharing and select Open inbox to find it.',
+    ],
+    [
+      'When will Windows and Linux be supported?',
+      'Both are on the roadmap. Release dates for Windows and Linux have yet to be announced.',
+    ],
   ],
   roadmap: [
     {
-      phase: 'Available', title: 'macOS desktop', icon: Laptop,
-      description: 'Apple Silicon and Intel builds with Bluetooth + Wi-Fi P2P, file sharing, Folder Sync, Live Resource Mount, and update notices.',
+      phase: 'Available',
+      title: 'macOS desktop',
+      icon: Laptop,
+      description:
+        'Apple Silicon and Intel builds with direct Screen Sharing, file sharing, Folder Sync, Live Resource Mount, and update notices.',
     },
     {
-      phase: 'Current focus', title: 'Two-device validation', icon: Network,
-      description: 'Verify offline discovery, pairing, file transfer, sync, live mounts, and Screen Sharing across two physical devices.',
+      phase: 'Current focus',
+      title: 'Screen Sharing quality & reliability',
+      icon: Network,
+      description:
+        'Test two Macs over LAN and direct Wi-Fi. Measure image clarity, time to first frame, and delay during scrolling and clicks. Verify that either device can stop sharing.',
     },
     {
       phase: 'Next', title: 'Signed macOS releases', icon: ShieldCheck,
       description: 'Add Apple Developer ID signing and notarization to simplify installation and prepare for in-app updates.',
     },
     {
-      phase: 'Next', title: 'Smoother Screen Sharing', icon: ScreenShare,
-      description: 'Measure latency on real LANs, then improve text clarity and motion with adaptive quality and a lower-overhead media path.',
+      phase: 'Next',
+      title: 'Smoother Screen Sharing',
+      icon: ScreenShare,
+      description:
+        'Evaluate low-latency video encoding to keep text sharp and motion responsive under changing network conditions.',
     },
     {
-      phase: 'Future', title: 'Screen Sharing over direct Wi-Fi', icon: Bluetooth,
-      description: 'Validate screen streaming between nearby Macs without a shared router and assess optional system audio with explicit consent.',
+      phase: 'Next',
+      title: 'Optional remote control',
+      icon: SlidersHorizontal,
+      description:
+        'Plan mouse and keyboard control for paired Macs, with separate approval from the person sharing and a visible way to stop control.',
+    },
+    {
+      phase: 'Future',
+      title: 'Optional system audio',
+      icon: ScreenShare,
+      description: 'Evaluate sharing system audio with separate approval.',
     },
     {
       phase: 'Future', title: 'Windows and Linux', icon: Monitor,
@@ -240,8 +297,10 @@ export const technicalArchitecture = {
       link: 'docs/protocols/sync.md',
     },
     {
-      technology: 'Adaptive JPEG + scoped mTLS', icon: ScreenShare,
-      description: 'Stream bounded screen frames over authenticated LAN TCP after the viewer accepts.',
+      technology: 'Adaptive JPEG + scoped mTLS',
+      icon: ScreenShare,
+      description:
+        'Stream adaptive screen frames over mutually authenticated TCP on LAN or direct Wi-Fi after the viewer accepts.',
       link: 'docs/protocols/screen-sharing.md',
     },
     {
@@ -253,17 +312,44 @@ export const technicalArchitecture = {
 } as const
 
 export const comparison = {
-  title: 'One workspace. Zero compromises.',
-  intro: 'Stop juggling four separate tools, cloud logins, and exposed ports. Lanvory unifies your entire local device workflow.',
+  title: 'One workspace for your local devices.',
+  intro:
+    'Compare how Lanvory handles file transfer, folder sync, private access, and Screen Sharing.',
   note: 'Note: Comparison details are for reference only and summarize typical workflows; capabilities of third-party tools may vary by version and platform.',
   stack: [
-    { id: 'localsend', replaces: 'LocalSend / PairDrop', role: 'File Drop', capability: 'Drop, sync, live mount & tunnels' },
-    { id: 'syncthing', replaces: 'Syncthing', role: 'Folder Sync', capability: 'Stream & browse without copying' },
-    { id: 'tailscale', replaces: 'Tailscale / ZeroTier', role: 'Mesh VPN', capability: 'Zero cloud, zero accounts' },
-    { id: 'airdrop', replaces: 'AirDrop', role: 'Apple Handoff', capability: 'Continuous local workspace' },
+    {
+      id: 'localsend',
+      replaces: 'LocalSend / PairDrop',
+      role: 'File Drop',
+      capability: 'Drop, sync, live mount & tunnels',
+    },
+    {
+      id: 'syncthing',
+      replaces: 'Syncthing',
+      role: 'Folder Sync',
+      capability: 'Stream & browse without copying',
+    },
+    {
+      id: 'tailscale',
+      replaces: 'Tailscale / ZeroTier',
+      role: 'Mesh VPN',
+      capability: 'Zero cloud, zero accounts',
+    },
+    {
+      id: 'airdrop',
+      replaces: 'AirDrop',
+      role: 'Apple Handoff',
+      capability: 'Continuous local workspace',
+    },
+    {
+      id: 'teamviewer',
+      replaces: 'TeamViewer Remote',
+      role: 'Screen Sharing',
+      capability: 'Direct view-only sessions between paired Macs',
+    },
   ],
   metrics: [
-    { value: '4 → 1', label: 'Apps replaced' },
+    { value: '5', label: 'Workflow comparisons' },
     { value: '0', label: 'Cloud accounts needed' },
     { value: 'LAN + P2P', label: 'Works even without a router' },
   ],
@@ -306,6 +392,27 @@ export const comparison = {
         ['One-shot transfers only; no ongoing sync', 'Continuous workspace: sync, live folders & local apps'],
         ['No live folder browsing or media streaming', 'Browse and stream large folders without filling your disk'],
         ['Apple-only ecosystem lock-in', 'Designed for cross-platform local workflows'],
+      ],
+    },
+    {
+      id: 'teamviewer',
+      name: 'TeamViewer Remote',
+      summary: 'Remote support and desktop access.',
+      source:
+        'https://www.teamviewer.com/en/global/support/knowledge-base/teamviewer-remote/remote-control/use-teamviewer-remote-in-lan/',
+      pairs: [
+        [
+          'Remote sessions with mouse and keyboard control',
+          'View-only Screen Sharing with an invitation the viewer accepts',
+        ],
+        [
+          'LAN mode connects by local IP address after incoming LAN connections are enabled',
+          'Connect to a paired Mac over a shared LAN or direct Wi-Fi P2P',
+        ],
+        [
+          'Built for remote access and support workflows',
+          'Choose a window or display and open it in a separate viewer or full screen',
+        ],
       ],
     },
   ],

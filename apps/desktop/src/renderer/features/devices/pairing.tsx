@@ -1,5 +1,24 @@
-import { type ClipboardEvent, type FormEvent, useEffect, useRef, useState } from 'react';
-import { ArrowRight, ChevronDown, Clock3, Fingerprint, Link2, Monitor, ShieldCheck, X } from 'lucide-react';
+import {
+  InlineNotice,
+  type InlineNoticeTone,
+} from '../../components/inline-notice';
+import {
+  type ClipboardEvent,
+  type FormEvent,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
+import {
+  ArrowRight,
+  ChevronDown,
+  Clock3,
+  Fingerprint,
+  Link2,
+  Monitor,
+  ShieldCheck,
+  X,
+} from 'lucide-react';
 import { z } from 'zod';
 import { connectionError, endpointAddress, PeerConnectionFields } from '../../components/peer-connection-fields';
 import { Checkbox } from '../../components/ui/checkbox';
@@ -82,8 +101,13 @@ function PairingApproval({ request, locked, error, onDecide }: {
         <button type="submit" className="primary" disabled={locked || !compared || (incoming && selected === undefined)}>Approve pairing</button>
         <button type="button" className="refresh" disabled={locked} onClick={() => onDecide(false)}>Decline</button>
       </div>
-      {wrongNumber && <p role="alert">The number doesn’t match. Check the other device before trying again.</p>}
-      {error && <p role="alert">{error}</p>}
+      {wrongNumber && (
+        <InlineNotice
+          message="The number doesn’t match. Check the other device before trying again."
+          tone="error"
+        />
+      )}
+      {error && <InlineNotice message={error} tone="error" />}
     </form>
   );
 }
@@ -105,7 +129,13 @@ export function PairingPanel({ selection, onClearTarget, onNetwork, visible, onC
   const [requestStarted, setRequestStarted] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [deciding, setDeciding] = useState(false);
-  const [message, setMessage] = useState('');
+  const [notice, setNotice] = useState<{
+    message: string;
+    tone: InlineNoticeTone;
+  }>();
+  function setMessage(message: string, tone: InlineNoticeTone = 'error') {
+    setNotice({ message, tone });
+  }
 
   const dialog = useRef<HTMLDialogElement>(null);
   const requestsRevision = useRef(0);
@@ -160,7 +190,10 @@ export function PairingPanel({ selection, onClearTarget, onNetwork, visible, onC
     }
     setPastedEndpoint({ revision, value: endpoint });
     event.currentTarget.value = match[3].toLowerCase();
-    setMessage('Pairing details filled in. Review them before sending a request.');
+    setMessage(
+      'Pairing details filled in. Review them before sending a request.',
+      'info',
+    );
   }
 
   async function start(event: FormEvent<HTMLFormElement>) {
@@ -168,7 +201,7 @@ export function PairingPanel({ selection, onClearTarget, onNetwork, visible, onC
     const form = new FormData(event.currentTarget);
     const get = (name: string) => String(form.get(name) ?? '').trim();
     setStarting(true);
-    setMessage('Checking the local network adapter…');
+    setMessage('Checking the local network adapter…', 'info');
     try {
       const adapter = get('adapter');
       const endpoint = get('endpoint');
@@ -179,11 +212,11 @@ export function PairingPanel({ selection, onClearTarget, onNetwork, visible, onC
       }
       const fingerprint = get('fingerprint').toLowerCase();
       const route = { fingerprint, adapter, endpoint, label: target?.endpoints.includes(endpoint) ? target.name : undefined };
-      setMessage('Checking whether this device is already paired…');
+      setMessage('Checking whether this device is already paired…', 'info');
       const matched = await window.lanvory.matchTrustedPeer(adapter, endpoint);
       if (matched === fingerprint) {
         onPaired(route);
-        setMessage('Already paired. Connection details updated.');
+        setMessage('Already paired. Connection details updated.', 'success');
         return;
       }
       if (matched) {
@@ -200,12 +233,21 @@ export function PairingPanel({ selection, onClearTarget, onNetwork, visible, onC
         return;
       }
       setRequestStarted(true);
-      setMessage('Waiting for both devices to approve the request.');
+      setMessage('Waiting for both devices to approve the request.', 'info');
       const result = await window.lanvory.startPairing(adapter, endpoint, fingerprint);
       if (result === 'paired') onPaired(route);
-      setMessage(result === 'paired' ? 'Both devices saved trust.' : result === 'cancelled'
-        ? 'Stopped waiting for pairing. Check Paired devices if both devices had already approved.'
-        : 'Pairing did not complete.');
+      setMessage(
+        result === 'paired'
+          ? 'Both devices saved trust.'
+          : result === 'cancelled'
+            ? 'Stopped waiting for pairing. Check Paired devices if both devices had already approved.'
+            : 'Pairing did not complete.',
+        result === 'paired'
+          ? 'success'
+          : result === 'cancelled'
+            ? 'info'
+            : 'error',
+      );
       if (result !== 'failed') onChange();
     } catch {
       setMessage('Unable to start pairing.');
@@ -240,9 +282,19 @@ export function PairingPanel({ selection, onClearTarget, onNetwork, visible, onC
         requestsRevision.current += 1;
         setRequests((previous) => previous?.filter((request) => request.id !== id) ?? previous);
       }
-      if (ok) setMessage(approved ? 'You approved the request. Wait for the other device.' : 'Pairing declined.');
-      else setDecisionError(approved ? 'The code did not match or the request is no longer available.'
-        : 'Unable to cancel this pairing request. Try again.');
+      if (ok)
+        setMessage(
+          approved
+            ? 'You approved the request. Wait for the other device.'
+            : 'Pairing declined.',
+          'info',
+        );
+      else
+        setDecisionError(
+          approved
+            ? 'The code did not match or the request is no longer available.'
+            : 'Unable to cancel this pairing request. Try again.',
+        );
       if (ok && approved) onChange();
     } catch {
       setDecisionError('Unable to submit the pairing decision.');
@@ -277,10 +329,18 @@ export function PairingPanel({ selection, onClearTarget, onNetwork, visible, onC
 
   return (
     <section className="nearby pairing-panel" aria-labelledby="pairing-heading">
-      <h3 id="pairing-heading" tabIndex={-1}><Link2 size={18} aria-hidden="true" /> Pair a device</h3>
-      {requests === null && <p role="status">Unable to read pairing requests.</p>}
-      <dialog ref={dialog} className="pairing-dialog" aria-labelledby="confirm-pairing-title"
-        aria-describedby="confirm-pairing-help" onCancel={(event) => {
+      <h3 id="pairing-heading" tabIndex={-1}>
+        <Link2 size={18} aria-hidden="true" /> Pair a device
+      </h3>
+      {requests === null && (
+        <InlineNotice message="Unable to read pairing requests." tone="error" />
+      )}
+      <dialog
+        ref={dialog}
+        className="pairing-dialog"
+        aria-labelledby="confirm-pairing-title"
+        aria-describedby="confirm-pairing-help"
+        onCancel={(event) => {
           event.preventDefault();
           if (request && !deciding) void decide(request, false);
         }}>
@@ -320,7 +380,7 @@ export function PairingPanel({ selection, onClearTarget, onNetwork, visible, onC
           {startForm}
         </details>
       )}
-      {message && <p className="pairing-feedback" role="status">{message}</p>}
+      {notice && <InlineNotice {...notice} />}
     </section>
   );
 }

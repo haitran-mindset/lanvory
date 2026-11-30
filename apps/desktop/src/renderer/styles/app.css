@@ -595,7 +595,6 @@ button.metric:active {
 .pairing-link { border: 0; background: none; padding: 8px 0 0; text-decoration: underline; }
 .pairing-link:disabled { cursor: default; opacity: .6; }
 .pairing-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-.pairing-feedback { line-height: 1.5; }
 .paired-device-list .trusted-row { display: flex; flex-direction: column; align-items: stretch; gap: 12px; }
 .paired-device-card { padding: 14px 16px; border-radius: 14px; border: 1px solid var(--line); background: var(--panel); transition: border-color .15s ease; }
 .paired-device-card:hover { border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); }
@@ -1228,32 +1227,6 @@ button.metric:active {
   color: var(--accent);
 }
 
-.settings-status {
-  margin: 10px 0 0;
-  font-size: .75rem;
-  line-height: 1.45;
-  color: var(--muted);
-  padding: 6px 10px;
-  border-radius: 6px;
-  background: var(--inset);
-  border: 1px solid var(--line);
-}
-.settings-status.is-success {
-  color: var(--accent);
-  background: var(--selected);
-  border-color: var(--action-line);
-  font-weight: 500;
-}
-.settings-status.is-warning {
-  color: light-dark(#b45309, #fbbf24);
-  background: light-dark(#fef3c7, #451a03);
-  border-color: light-dark(#fcd34d, #78350f);
-}
-.settings-status.is-error {
-  color: light-dark(#b91c1c, #f87171);
-  background: light-dark(#fee2e2, #450a0a);
-  border-color: light-dark(#fca5a5, #7f1d1d);
-}
 .settings-empty-hint {
   font-size: .8125rem;
   color: var(--muted);
@@ -1390,7 +1363,6 @@ button.metric:active {
 .sharing-grid, .services-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); }
 .pair-required { display: grid; justify-items: start; gap: 12px; padding: 14px; border-radius: 11px; background: var(--inset); }
 .pair-required p { margin: 0; }
-.sharing-feedback:empty { margin: 0; }
 .sharing-open-inbox {
   display: inline-flex;
   align-items: center;
@@ -2111,37 +2083,6 @@ kbd {
   font-size: .75rem;
   color: var(--muted);
 }
-.sync-feedback-banner {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  margin-top: 12px;
-  padding: 10px 13px;
-  border-radius: 10px;
-  font-size: .8125rem;
-  line-height: 1.45;
-  border: 1px solid var(--line);
-  background: var(--inset);
-  color: var(--text);
-}
-.sync-feedback-banner svg { flex-shrink: 0; }
-.sync-feedback-banner.is-success {
-  border-color: var(--action-line);
-  background: var(--selected);
-  color: var(--accent);
-}
-.sync-feedback-banner.is-info {
-  border-color: var(--line);
-  background: var(--inset);
-  color: var(--muted);
-}
-.sync-feedback-banner.is-info svg { color: var(--accent); }
-.sync-feedback-banner.is-error {
-  border-color: rgba(244, 113, 116, 0.35);
-  background: rgba(244, 113, 116, 0.09);
-  color: #f47174;
-}
-
 .network-explorer-card { display: grid; gap: 18px; }
 .explorer-graph {
   display: grid;
@@ -4969,6 +4910,9 @@ button.pairing-number:not(:disabled):hover, .pairing-number[aria-pressed="true"]
 .device-discovery-body { display: grid; gap: 10px; min-width: 0; }
 
 .device-discovery-visibility {
+  display: grid;
+  justify-content: stretch;
+  justify-items: start;
   padding: 10px 0 12px;
   border: 0;
   border-bottom: 1px solid var(--line);
@@ -4980,9 +4924,46 @@ button.pairing-number:not(:disabled):hover, .pairing-number[aria-pressed="true"]
 .device-discovery-visibility-copy > svg { flex: none; color: var(--muted); }
 .device-discovery-visibility-copy strong { display: block; font-size: .81rem; font-weight: 600; }
 .device-discovery-visibility-copy small { display: block; margin-top: 3px; color: var(--muted); font-size: .74rem; }
-.device-discovery-visibility .ble-switch-btn { border-radius: 8px; }
+.device-discovery-visibility .ble-switch-btn {
+  min-height: 40px;
+  padding: 6px 10px;
+  border-color: var(--selected-line);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--inset) 70%, var(--selected));
+  color: var(--foreground);
+  font-weight: 650;
+}
+.device-discovery-visibility .ble-switch-btn.is-on,
+.device-discovery-visibility .ble-switch-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--selected);
+}
+.device-discovery-visibility .ble-switch-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.device-discovery-visibility .ble-switch-btn:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+.device-discovery-visibility .ble-switch-track {
+  flex: none;
+}
+.device-discovery-visibility .ble-switch-btn:not(.is-on) .ble-switch-thumb {
+  background: var(--foreground);
+}
+.device-visibility-state {
+  min-width: 2ch;
+  padding-inline-start: 8px;
+  border-inline-start: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.72rem;
+  text-align: center;
+}
+.device-discovery-visibility .is-on .device-visibility-state {
+  color: var(--accent);
+}
 
-.device-discovery-panel .device-discovery-feedback { margin: 0; overflow-wrap: anywhere; }
 .device-discovery-panel .device-discovery-results { margin: 0; }
 .device-discovery-panel .device-discovery-results li { gap: 10px; }
 .device-discovery-peer-copy { min-width: 0; }

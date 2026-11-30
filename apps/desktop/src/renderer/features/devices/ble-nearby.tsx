@@ -1,6 +1,7 @@
+import { InlineNotice } from '../../components/inline-notice';
 import { NearbyConnectionLabel } from './nearby-connection-label';
 import { useEffect, useState } from 'react';
-import { AlertCircle, Bluetooth, CheckCircle2, Info, Radar, RefreshCw, Wifi } from 'lucide-react';
+import { Bluetooth, Radar, RefreshCw, Wifi } from 'lucide-react';
 import { z } from 'zod';
 import type { PairingTarget } from './nearby';
 
@@ -46,13 +47,7 @@ function btStateLabel(state: string) {
 
 function BleBanner({ feedback }: { feedback: BleFeedback }) {
   if (!feedback) return null;
-  const Icon = feedback.tone === 'success' ? CheckCircle2 : feedback.tone === 'error' ? AlertCircle : Info;
-  return (
-    <div className={`sync-feedback-banner is-${feedback.tone}`} role="status">
-      <Icon size={15} aria-hidden="true" />
-      <span>{feedback.text}</span>
-    </div>
-  );
+  return <InlineNotice message={feedback.text} tone={feedback.tone} />;
 }
 
 export function BleNearbyCard({

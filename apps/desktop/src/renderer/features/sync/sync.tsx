@@ -1,9 +1,28 @@
-import { WorkspaceTabs, WorkspaceTabPanel } from '../../components/workspace-tabs';
+import { InlineNotice } from '../../components/inline-notice';
+import {
+  WorkspaceTabs,
+  WorkspaceTabPanel,
+} from '../../components/workspace-tabs';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
-import { AlertCircle, CheckCircle2, Download, Folder, FolderSync, Info, Pause, Play, Plus, RefreshCw, Search, Trash2 } from 'lucide-react';
+import {
+  Download,
+  Folder,
+  FolderSync,
+  Pause,
+  Play,
+  Plus,
+  RefreshCw,
+  Search,
+  Trash2,
+} from 'lucide-react';
 import { z } from 'zod';
 import { PanelHeading } from '../../components/panel-heading';
-import { connectionError, isP2PRoute, lanSuggestedEndpoint, PeerConnectionFields } from '../../components/peer-connection-fields';
+import {
+  connectionError,
+  isP2PRoute,
+  lanSuggestedEndpoint,
+  PeerConnectionFields,
+} from '../../components/peer-connection-fields';
 import { SelectField } from '../../components/ui/select';
 import { useNotifications } from '../../components/notifications';
 import { pairedDeviceName, readPairedNames } from '../../services/paired-names';
@@ -73,7 +92,9 @@ function suggestFolderId(dirPath: string) {
     .slice(0, 64);
 }
 
-function matchingLocalMode(remoteMode: RemoteSyncFolder['mode']): SyncFolder['mode'] {
+function matchingLocalMode(
+  remoteMode: RemoteSyncFolder['mode'],
+): SyncFolder['mode'] {
   if (remoteMode === 'send-only') return 'receive-only';
   if (remoteMode === 'receive-only') return 'send-only';
   return 'bidirectional';
@@ -101,16 +122,15 @@ type SyncFeedback = { tone: 'success' | 'info' | 'error'; text: string } | null;
 
 function SyncBanner({ feedback }: { feedback: SyncFeedback }) {
   if (!feedback) return null;
-  const Icon = feedback.tone === 'success' ? CheckCircle2 : feedback.tone === 'error' ? AlertCircle : Info;
-  return (
-    <div className={`sync-feedback-banner is-${feedback.tone}`} role="status">
-      <Icon size={15} aria-hidden="true" />
-      <span>{feedback.text}</span>
-    </div>
-  );
+  return <InlineNotice message={feedback.text} tone={feedback.tone} />;
 }
 
-export function SyncPanel({ visible, ownerId, routes, onRoute }: {
+export function SyncPanel({
+  visible,
+  ownerId,
+  routes,
+  onRoute,
+}: {
   visible: boolean;
   ownerId?: string;
   routes?: Record<string, PeerRoute>;
@@ -120,12 +140,18 @@ export function SyncPanel({ visible, ownerId, routes, onRoute }: {
   const [folders, setFolders] = useState<SyncFolder[] | null>();
   const [peers, setPeers] = useState<Array<{ fingerprint: string }>>([]);
   const [grants, setGrants] = useState<SyncGrant[]>([]);
-  const [selectedPeerByFolder, setSelectedPeerByFolder] = useState<Record<string, string>>({});
-  const [connectionReadyByFolder, setConnectionReadyByFolder] = useState<Record<string, boolean>>({});
+  const [selectedPeerByFolder, setSelectedPeerByFolder] = useState<
+    Record<string, string>
+  >({});
+  const [connectionReadyByFolder, setConnectionReadyByFolder] = useState<
+    Record<string, boolean>
+  >({});
   const [pickedPath, setPickedPath] = useState('');
   const [addFolderId, setAddFolderId] = useState('');
   const [addSharePeer, setAddSharePeer] = useState('');
-  const [mode, setMode] = useState<'send-only' | 'receive-only' | 'bidirectional'>('bidirectional');
+  const [mode, setMode] = useState<
+    'send-only' | 'receive-only' | 'bidirectional'
+  >('bidirectional');
   const [busy, setBusy] = useState(false);
   const [tab, setTab] = useState<'folders' | 'add'>('folders');
   const [addMessage, setAddMessage] = useState<SyncFeedback>(null);
@@ -134,13 +160,24 @@ export function SyncPanel({ visible, ownerId, routes, onRoute }: {
   const [discoverPeer, setDiscoverPeer] = useState('');
   const [discoverForceLan, setDiscoverForceLan] = useState(false);
   const [discoverConnReady, setDiscoverConnReady] = useState(false);
-  const [discoverLastConn, setDiscoverLastConn] = useState<{ adapter: string; endpoint: string } | null>(null);
-  const [discoveredFolders, setDiscoveredFolders] = useState<RemoteSyncFolder[]>([]);
+  const [discoverLastConn, setDiscoverLastConn] = useState<{
+    adapter: string;
+    endpoint: string;
+  } | null>(null);
+  const [discoveredFolders, setDiscoveredFolders] = useState<
+    RemoteSyncFolder[]
+  >([]);
   const [discoverMessage, setDiscoverMessage] = useState<SyncFeedback>(null);
-  const [forceLanByFolder, setForceLanByFolder] = useState<Record<string, boolean>>({});
-  const [autoSyncByFolder, setAutoSyncByFolder] = useState<Record<string, boolean>>(() => {
+  const [forceLanByFolder, setForceLanByFolder] = useState<
+    Record<string, boolean>
+  >({});
+  const [autoSyncByFolder, setAutoSyncByFolder] = useState<
+    Record<string, boolean>
+  >(() => {
     try {
-      const parsed = JSON.parse(localStorage.getItem('lanvory.sync.auto') ?? '{}');
+      const parsed = JSON.parse(
+        localStorage.getItem('lanvory.sync.auto') ?? '{}',
+      );
       return parsed && typeof parsed === 'object' ? parsed : {};
     } catch {
       return {};
@@ -157,7 +194,9 @@ export function SyncPanel({ visible, ownerId, routes, onRoute }: {
     ]);
     const parsed = foldersSchema.safeParse(rawFolders);
     setFolders(parsed.success ? parsed.data : null);
-    const parsedPeers = z.array(z.object({ fingerprint: z.string() })).safeParse(rawPeers);
+    const parsedPeers = z
+      .array(z.object({ fingerprint: z.string() }))
+      .safeParse(rawPeers);
     if (parsedPeers.success) {
       setPeers(parsedPeers.data);
       if (parsedPeers.data.length === 1) {
@@ -166,7 +205,9 @@ export function SyncPanel({ visible, ownerId, routes, onRoute }: {
         setAddSharePeer((cur) => cur || only);
       }
     }
-    const parsedGrants = z.object({ grants: z.array(grantSchema) }).safeParse(rawServiceSnap);
+    const parsedGrants = z
+      .object({ grants: z.array(grantSchema) })
+      .safeParse(rawServiceSnap);
     if (parsedGrants.success) setGrants(parsedGrants.data.grants);
   }
 
@@ -187,21 +228,31 @@ export function SyncPanel({ visible, ownerId, routes, onRoute }: {
     event.preventDefault();
     const id = addFolderId.trim();
     if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(id) || !pickedPath) {
-      setAddMessage({ tone: 'error', text: 'Enter a lowercase folder ID and choose a local directory.' });
+      setAddMessage({
+        tone: 'error',
+        text: 'Enter a lowercase folder ID and choose a local directory.',
+      });
       return;
     }
     setBusy(true);
     setAddMessage(null);
     try {
-      const raw = await window.lanvory.addSyncFolder(id, pickedPath, mode).catch(() => null);
+      const raw = await window.lanvory
+        .addSyncFolder(id, pickedPath, mode)
+        .catch(() => null);
       const created = folderSchema.safeParse(raw);
       if (created.success) {
         let sharedWith = '';
         if (addSharePeer && peers.some((p) => p.fingerprint === addSharePeer)) {
-          const allowed = await window.lanvory.setSyncAccess(addSharePeer, created.data.id, true).catch(() => false);
+          const allowed = await window.lanvory
+            .setSyncAccess(addSharePeer, created.data.id, true)
+            .catch(() => false);
           if (allowed) {
             sharedWith = pairedDeviceName(addSharePeer, names);
-            setSelectedPeerByFolder((prev) => ({ ...prev, [created.data.id]: addSharePeer }));
+            setSelectedPeerByFolder((prev) => ({
+              ...prev,
+              [created.data.id]: addSharePeer,
+            }));
           }
         }
         setAddFolderId('');
@@ -215,15 +266,24 @@ export function SyncPanel({ visible, ownerId, routes, onRoute }: {
             : `Registered sync folder “${created.data.id}”.`,
         });
         notify({
+          channel: 'toast',
           category: 'sync',
           tone: 'success',
-          title: sharedWith ? `Shared sync folder: ${created.data.id}` : `Sync folder added: ${created.data.id}`,
-          body: sharedWith ? `Allowed ${sharedWith} to sync this folder.` : created.data.path,
+          title: sharedWith
+            ? `Shared sync folder: ${created.data.id}`
+            : `Sync folder added: ${created.data.id}`,
+          body: sharedWith
+            ? `Allowed ${sharedWith} to sync this folder.`
+            : created.data.path,
         });
       } else {
-        const errText = raw && typeof raw === 'object' && 'error' in raw && typeof raw.error === 'string'
-          ? raw.error
-          : 'Unable to register folder. Check that the ID is unique and the daemon is up to date.';
+        const errText =
+          raw &&
+          typeof raw === 'object' &&
+          'error' in raw &&
+          typeof raw.error === 'string'
+            ? raw.error
+            : 'Unable to register folder. Check that the ID is unique and the daemon is up to date.';
         setAddMessage({ tone: 'error', text: errText });
       }
     } finally {
@@ -234,11 +294,17 @@ export function SyncPanel({ visible, ownerId, routes, onRoute }: {
   async function scanFolder(id: string) {
     setBusy(true);
     setListMessage(null);
-    const scanned = folderSchema.safeParse(await window.lanvory.scanSyncFolder(id).catch(() => null));
+    const scanned = folderSchema.safeParse(
+      await window.lanvory.scanSyncFolder(id).catch(() => null),
+    );
     if (scanned.success) {
-      setFolders((prev) => prev?.map((f) => (f.id === id ? scanned.data : f)) ?? [scanned.data]);
+      setFolders(
+        (prev) =>
+          prev?.map((f) => (f.id === id ? scanned.data : f)) ?? [scanned.data],
+      );
       setListMessage(null);
       notify({
+        channel: 'toast',
         category: 'sync',
         tone: 'success',
         title: `Sync scan finished: ${id}`,
@@ -250,32 +316,62 @@ export function SyncPanel({ visible, ownerId, routes, onRoute }: {
     setBusy(false);
   }
 
-  async function runFolderSync(folderId: string, fp: string, adapter: string, endpoint: string, quiet = false) {
+  async function runFolderSync(
+    folderId: string,
+    fp: string,
+    adapter: string,
+    endpoint: string,
+    quiet = false,
+  ) {
     if (!quiet) {
       setBusy(true);
-      setListMessage({ tone: 'info', text: `Syncing “${folderId}” with ${pairedDeviceName(fp, names)}…` });
+      setListMessage({
+        tone: 'info',
+        text: `Syncing “${folderId}” with ${pairedDeviceName(fp, names)}…`,
+      });
     }
     try {
       const raw = await window.lanvory
-        .syncWithPeer(folderId, adapter, endpoint, fp, pairedDeviceName(fp, names))
+        .syncWithPeer(
+          folderId,
+          adapter,
+          endpoint,
+          fp,
+          pairedDeviceName(fp, names),
+        )
         .catch(() => null);
       const parsed = syncResultSchema.safeParse(raw);
       if (parsed.success) {
         onRoute?.({ fingerprint: fp, adapter, endpoint });
-        setFolders((prev) => prev?.map((f) => (f.id === folderId ? parsed.data.folder : f)) ?? [parsed.data.folder]);
+        setFolders(
+          (prev) =>
+            prev?.map((f) => (f.id === folderId ? parsed.data.folder : f)) ?? [
+              parsed.data.folder,
+            ],
+        );
         const { downloaded, uploaded, conflicts } = parsed.data;
         const summary = `Synced “${folderId}”: ${downloaded} downloaded, ${uploaded} uploaded${conflicts > 0 ? `, ${conflicts} conflict(s) preserved` : ''}.`;
         if (!quiet || downloaded > 0 || uploaded > 0 || conflicts > 0) {
           setListMessage({ tone: 'success', text: summary });
         }
         if (!quiet || downloaded > 0 || uploaded > 0 || conflicts > 0) {
-          notify({ category: 'sync', tone: 'success', title: `Folder synced: ${folderId}`, body: summary });
+          notify({
+            channel: 'toast',
+            category: 'sync',
+            tone: 'success',
+            title: `Folder synced: ${folderId}`,
+            body: summary,
+          });
         }
         return true;
       } else if (!quiet) {
-        const errText = raw && typeof raw === 'object' && 'error' in raw && typeof raw.error === 'string'
-          ? raw.error
-          : `Unable to sync “${folderId}” with peer.`;
+        const errText =
+          raw &&
+          typeof raw === 'object' &&
+          'error' in raw &&
+          typeof raw.error === 'string'
+            ? raw.error
+            : `Unable to sync “${folderId}” with peer.`;
         setListMessage({ tone: 'error', text: errText });
       }
       return false;
@@ -284,15 +380,22 @@ export function SyncPanel({ visible, ownerId, routes, onRoute }: {
     }
   }
 
-  async function syncWithPeer(event: FormEvent<HTMLFormElement>, folderId: string) {
+  async function syncWithPeer(
+    event: FormEvent<HTMLFormElement>,
+    folderId: string,
+  ) {
     event.preventDefault();
     const fp = selectedPeerByFolder[folderId];
     if (!fp) return;
     const peerRoute = routes?.[fp];
     const useP2P = !forceLanByFolder[folderId] && isP2PRoute(peerRoute);
     const form = new FormData(event.currentTarget);
-    const adapter = useP2P ? peerRoute!.adapter : String(form.get('adapter') ?? '').trim();
-    const endpoint = useP2P ? peerRoute!.endpoint : String(form.get('endpoint') ?? '').trim();
+    const adapter = useP2P
+      ? peerRoute!.adapter
+      : String(form.get('adapter') ?? '').trim();
+    const endpoint = useP2P
+      ? peerRoute!.endpoint
+      : String(form.get('endpoint') ?? '').trim();
     if (!useP2P) {
       const validationErr = await connectionError(adapter, endpoint);
       if (validationErr) {
@@ -309,8 +412,12 @@ export function SyncPanel({ visible, ownerId, routes, onRoute }: {
     const peerRoute = routes?.[discoverPeer];
     const useP2P = !discoverForceLan && isP2PRoute(peerRoute);
     const form = new FormData(event.currentTarget);
-    const adapter = useP2P ? peerRoute!.adapter : String(form.get('adapter') ?? '').trim();
-    const endpoint = useP2P ? peerRoute!.endpoint : String(form.get('endpoint') ?? '').trim();
+    const adapter = useP2P
+      ? peerRoute!.adapter
+      : String(form.get('adapter') ?? '').trim();
+    const endpoint = useP2P
+      ? peerRoute!.endpoint
+      : String(form.get('endpoint') ?? '').trim();
     if (!useP2P) {
       const validationErr = await connectionError(adapter, endpoint);
       if (validationErr) {
@@ -321,7 +428,9 @@ export function SyncPanel({ visible, ownerId, routes, onRoute }: {
     setBusy(true);
     setDiscoverMessage(null);
     try {
-      const raw = await window.lanvory.discoverSyncFolders(adapter, endpoint, discoverPeer).catch(() => null);
+      const raw = await window.lanvory
+        .discoverSyncFolders(adapter, endpoint, discoverPeer)
+        .catch(() => null);
       const parsed = z.array(remoteSyncFolderSchema).safeParse(raw);
       if (parsed.success) {
         setDiscoveredFolders(parsed.data);
@@ -334,9 +443,13 @@ export function SyncPanel({ visible, ownerId, routes, onRoute }: {
           });
         }
       } else {
-        const errText = raw && typeof raw === 'object' && 'error' in raw && typeof raw.error === 'string'
-          ? raw.error
-          : 'Unable to reach peer for sync discovery.';
+        const errText =
+          raw &&
+          typeof raw === 'object' &&
+          'error' in raw &&
+          typeof raw.error === 'string'
+            ? raw.error
+            : 'Unable to reach peer for sync discovery.';
         setDiscoverMessage({ tone: 'error', text: errText });
       }
     } finally {
@@ -346,29 +459,50 @@ export function SyncPanel({ visible, ownerId, routes, onRoute }: {
 
   async function acceptAndSyncRemoteFolder(remote: RemoteSyncFolder) {
     if (!discoverPeer) return;
-    const conn = discoverLastConn ?? (isP2PRoute(routes?.[discoverPeer]) ? routes![discoverPeer] : undefined);
+    const conn =
+      discoverLastConn ??
+      (isP2PRoute(routes?.[discoverPeer]) ? routes![discoverPeer] : undefined);
     if (!conn) {
-      setDiscoverMessage({ tone: 'error', text: 'Click “Find shared folders” first to establish the peer address.' });
+      setDiscoverMessage({
+        tone: 'error',
+        text: 'Click “Find shared folders” first to establish the peer address.',
+      });
       return;
     }
-    const chosenPath = await window.lanvory.pickSyncDirectory().catch(() => null);
+    const chosenPath = await window.lanvory
+      .pickSyncDirectory()
+      .catch(() => null);
     if (!chosenPath) return;
 
     setBusy(true);
-    setDiscoverMessage({ tone: 'info', text: `Setting up “${remote.id}” and syncing…` });
+    setDiscoverMessage({
+      tone: 'info',
+      text: `Setting up “${remote.id}” and syncing…`,
+    });
     try {
       const localMode = matchingLocalMode(remote.mode);
-      const raw = await window.lanvory.addSyncFolder(remote.id, chosenPath, localMode).catch(() => null);
+      const raw = await window.lanvory
+        .addSyncFolder(remote.id, chosenPath, localMode)
+        .catch(() => null);
       const created = folderSchema.safeParse(raw);
       if (!created.success) {
-        const errText = raw && typeof raw === 'object' && 'error' in raw && typeof raw.error === 'string'
-          ? raw.error
-          : `Unable to register folder “${remote.id}”.`;
+        const errText =
+          raw &&
+          typeof raw === 'object' &&
+          'error' in raw &&
+          typeof raw.error === 'string'
+            ? raw.error
+            : `Unable to register folder “${remote.id}”.`;
         setDiscoverMessage({ tone: 'error', text: errText });
         return;
       }
-      await window.lanvory.setSyncAccess(discoverPeer, remote.id, true).catch(() => false);
-      setSelectedPeerByFolder((prev) => ({ ...prev, [remote.id]: discoverPeer }));
+      await window.lanvory
+        .setSyncAccess(discoverPeer, remote.id, true)
+        .catch(() => false);
+      setSelectedPeerByFolder((prev) => ({
+        ...prev,
+        [remote.id]: discoverPeer,
+      }));
       await refresh();
       await runFolderSync(remote.id, discoverPeer, conn.adapter, conn.endpoint);
       setDiscoverMessage(null);
@@ -391,7 +525,9 @@ export function SyncPanel({ visible, ownerId, routes, onRoute }: {
 
   useEffect(() => {
     if (!visible || !folders?.length) return;
-    const activeAuto = folders.filter((f) => !f.paused && autoSyncByFolder[f.id]);
+    const activeAuto = folders.filter(
+      (f) => !f.paused && autoSyncByFolder[f.id],
+    );
     if (activeAuto.length === 0) return;
 
     const timer = setInterval(() => {
@@ -402,10 +538,22 @@ export function SyncPanel({ visible, ownerId, routes, onRoute }: {
           for (const folder of activeAuto) {
             const fp = selectedPeerByFolder[folder.id];
             if (!fp) continue;
-            const allowed = grants.some((g) => g.fingerprint === fp && g.capability === 'folder-sync' && g.resource === folder.id && !g.inactive);
+            const allowed = grants.some(
+              (g) =>
+                g.fingerprint === fp &&
+                g.capability === 'folder-sync' &&
+                g.resource === folder.id &&
+                !g.inactive,
+            );
             const peerRoute = routes?.[fp];
             if (!allowed || !peerRoute) continue;
-            await runFolderSync(folder.id, fp, peerRoute.adapter, peerRoute.endpoint, true);
+            await runFolderSync(
+              folder.id,
+              fp,
+              peerRoute.adapter,
+              peerRoute.endpoint,
+              true,
+            );
           }
         } finally {
           autoSyncRunning.current = false;
@@ -413,20 +561,36 @@ export function SyncPanel({ visible, ownerId, routes, onRoute }: {
       })();
     }, 20000);
     return () => clearInterval(timer);
-  }, [visible, folders, autoSyncByFolder, selectedPeerByFolder, grants, routes, busy]);
+  }, [
+    visible,
+    folders,
+    autoSyncByFolder,
+    selectedPeerByFolder,
+    grants,
+    routes,
+    busy,
+  ]);
 
   async function togglePause(folder: SyncFolder) {
     setBusy(true);
     setListMessage(null);
     const updated = folderSchema.safeParse(
-      await window.lanvory.setSyncFolderPaused(folder.id, !folder.paused).catch(() => null),
+      await window.lanvory
+        .setSyncFolderPaused(folder.id, !folder.paused)
+        .catch(() => null),
     );
     if (updated.success) {
-      setFolders((prev) => prev?.map((f) => (f.id === folder.id ? updated.data : f)) ?? null);
+      setFolders(
+        (prev) =>
+          prev?.map((f) => (f.id === folder.id ? updated.data : f)) ?? null,
+      );
       notify({
+        channel: 'toast',
         category: 'sync',
         tone: 'info',
-        title: updated.data.paused ? `Paused sync for “${folder.id}”.` : `Resumed sync for “${folder.id}”.`,
+        title: updated.data.paused
+          ? `Paused sync for “${folder.id}”.`
+          : `Resumed sync for “${folder.id}”.`,
       });
     }
     setBusy(false);
@@ -439,6 +603,7 @@ export function SyncPanel({ visible, ownerId, routes, onRoute }: {
     if (ok) {
       setFolders((prev) => prev?.filter((f) => f.id !== id) ?? null);
       notify({
+        channel: 'toast',
         category: 'sync',
         tone: 'info',
         title: `Removed sync folder “${id}”`,
@@ -449,9 +614,23 @@ export function SyncPanel({ visible, ownerId, routes, onRoute }: {
   }
 
   return (
-    <section className="network-panel sync-panel tabbed-workspace" aria-labelledby="sync-heading">
-      <h2 id="sync-heading" className="sr-only">Sync</h2>
-      <WorkspaceTabs name="sync" label="Sync sections" active={tab} onChange={setTab} tabs={[{ id: 'folders', label: 'Registered folders', icon: Folder }, { id: 'add', label: 'Add folder', icon: Plus }]} />
+    <section
+      className="network-panel sync-panel tabbed-workspace"
+      aria-labelledby="sync-heading"
+    >
+      <h2 id="sync-heading" className="sr-only">
+        Sync
+      </h2>
+      <WorkspaceTabs
+        name="sync"
+        label="Sync sections"
+        active={tab}
+        onChange={setTab}
+        tabs={[
+          { id: 'folders', label: 'Registered folders', icon: Folder },
+          { id: 'add', label: 'Add folder', icon: Plus },
+        ]}
+      />
       <WorkspaceTabPanel name="sync" id="folders" active={tab}>
         {peers.length > 0 && (
           <section className="operation-card" style={{ marginBottom: 16 }}>
@@ -460,7 +639,10 @@ export function SyncPanel({ visible, ownerId, routes, onRoute }: {
               title="Shared from paired devices"
               description="Find sync folders another device shared with you and accept them in one click."
             />
-            <form className="trust-form" onSubmit={(e) => void discoverRemoteSyncFolders(e)}>
+            <form
+              className="trust-form"
+              onSubmit={(e) => void discoverRemoteSyncFolders(e)}
+            >
               <SelectField
                 label="Paired device"
                 name="discoverPeer"
@@ -473,45 +655,61 @@ export function SyncPanel({ visible, ownerId, routes, onRoute }: {
                   setDiscoveredFolders([]);
                   setDiscoverMessage(null);
                 }}
-                options={peers.map((p) => ({ value: p.fingerprint, label: pairedDeviceName(p.fingerprint, names) }))}
+                options={peers.map((p) => ({
+                  value: p.fingerprint,
+                  label: pairedDeviceName(p.fingerprint, names),
+                }))}
               />
-              {discoverPeer && (() => {
-                const peerRoute = routes?.[discoverPeer];
-                const useP2P = !discoverForceLan && isP2PRoute(peerRoute);
-                return (
-                  <div className="trust-form" key={discoverPeer}>
-                    {useP2P ? (
-                      <div className="paired-device-meta-row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
-                        <span className="paired-method-badge is-p2p">Bluetooth + Wi-Fi P2P</span>
-                        <button
-                          type="button"
-                          className="refresh"
-                          style={{ minHeight: 28, padding: '0 10px', fontSize: '.76rem' }}
-                          onClick={() => setDiscoverForceLan(true)}
+              {discoverPeer &&
+                (() => {
+                  const peerRoute = routes?.[discoverPeer];
+                  const useP2P = !discoverForceLan && isP2PRoute(peerRoute);
+                  return (
+                    <div className="trust-form" key={discoverPeer}>
+                      {useP2P ? (
+                        <div
+                          className="paired-device-meta-row"
+                          style={{
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                          }}
                         >
-                          Use LAN address instead
-                        </button>
-                      </div>
-                    ) : (
-                      <PeerConnectionFields
-                        suggestedEndpoint={lanSuggestedEndpoint(peerRoute)}
-                        endpointLabel="Peer Lanvory address"
-                        adapterLabel="Network adapter"
-                        disabled={busy}
-                        onReady={setDiscoverConnReady}
-                      />
-                    )}
-                    <button
-                      type="submit"
-                      className="refresh"
-                      disabled={busy || (!useP2P && !discoverConnReady)}
-                    >
-                      <Search size={14} aria-hidden="true" />
-                      <span>Find shared folders</span>
-                    </button>
-                  </div>
-                );
-              })()}
+                          <span className="paired-method-badge is-p2p">
+                            Bluetooth + Wi-Fi P2P
+                          </span>
+                          <button
+                            type="button"
+                            className="refresh"
+                            style={{
+                              minHeight: 28,
+                              padding: '0 10px',
+                              fontSize: '.76rem',
+                            }}
+                            onClick={() => setDiscoverForceLan(true)}
+                          >
+                            Use LAN address instead
+                          </button>
+                        </div>
+                      ) : (
+                        <PeerConnectionFields
+                          suggestedEndpoint={lanSuggestedEndpoint(peerRoute)}
+                          endpointLabel="Peer Lanvory address"
+                          adapterLabel="Network adapter"
+                          disabled={busy}
+                          onReady={setDiscoverConnReady}
+                        />
+                      )}
+                      <button
+                        type="submit"
+                        className="refresh"
+                        disabled={busy || (!useP2P && !discoverConnReady)}
+                      >
+                        <Search size={14} aria-hidden="true" />
+                        <span>Find shared folders</span>
+                      </button>
+                    </div>
+                  );
+                })()}
             </form>
             <SyncBanner feedback={discoverMessage} />
             {discoveredFolders.length > 0 && (
@@ -519,16 +717,35 @@ export function SyncPanel({ visible, ownerId, routes, onRoute }: {
                 {discoveredFolders.map((remote) => {
                   const existing = folders?.find((f) => f.id === remote.id);
                   return (
-                    <li key={remote.id} className="sync-folder-card" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+                    <li
+                      key={remote.id}
+                      className="sync-folder-card"
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 12,
+                        flexWrap: 'wrap',
+                      }}
+                    >
                       <div className="sync-folder-identity">
                         <span className="sync-folder-icon">
                           <FolderSync size={17} aria-hidden="true" />
                         </span>
                         <div className="sync-folder-title">
                           <strong>{remote.id}</strong>
-                          <span className="state-pill is-active">{modeLabel(remote.mode)}</span>
-                          <small style={{ color: 'var(--muted)', fontSize: '.76rem' }}>
-                            {remote.fileCount} {remote.fileCount === 1 ? 'file' : 'files'} · {formatBytes(remote.totalBytes)}
+                          <span className="state-pill is-active">
+                            {modeLabel(remote.mode)}
+                          </span>
+                          <small
+                            style={{
+                              color: 'var(--muted)',
+                              fontSize: '.76rem',
+                            }}
+                          >
+                            {remote.fileCount}{' '}
+                            {remote.fileCount === 1 ? 'file' : 'files'} ·{' '}
+                            {formatBytes(remote.totalBytes)}
                           </small>
                         </div>
                       </div>
@@ -538,10 +755,19 @@ export function SyncPanel({ visible, ownerId, routes, onRoute }: {
                           className="refresh"
                           disabled={busy || existing.paused}
                           onClick={() => {
-                            const conn = discoverLastConn ?? routes?.[discoverPeer];
+                            const conn =
+                              discoverLastConn ?? routes?.[discoverPeer];
                             if (!conn) return;
-                            setSelectedPeerByFolder((prev) => ({ ...prev, [remote.id]: discoverPeer }));
-                            void runFolderSync(remote.id, discoverPeer, conn.adapter, conn.endpoint);
+                            setSelectedPeerByFolder((prev) => ({
+                              ...prev,
+                              [remote.id]: discoverPeer,
+                            }));
+                            void runFolderSync(
+                              remote.id,
+                              discoverPeer,
+                              conn.adapter,
+                              conn.endpoint,
+                            );
                           }}
                         >
                           <RefreshCw size={14} aria-hidden="true" />
@@ -573,8 +799,12 @@ export function SyncPanel({ visible, ownerId, routes, onRoute }: {
           />
           <SyncBanner feedback={listMessage} />
           {folders === undefined && <p>Loading sync folders…</p>}
-          {folders === null && <p role="status">Sync service unavailable.</p>}
-          {folders?.length === 0 && <p className="panel-empty">No sync folders configured yet.</p>}
+          {folders === null && (
+            <InlineNotice message="Sync service unavailable." tone="error" />
+          )}
+          {folders?.length === 0 && (
+            <p className="panel-empty">No sync folders configured yet.</p>
+          )}
           {!!folders?.length && (
             <ul className="sync-folder-list">
               {folders.map((folder) => (
@@ -586,7 +816,13 @@ export function SyncPanel({ visible, ownerId, routes, onRoute }: {
                       </span>
                       <div className="sync-folder-title">
                         <strong>{folder.id}</strong>
-                        <span className={folder.paused ? 'state-pill' : 'state-pill is-active'}>
+                        <span
+                          className={
+                            folder.paused
+                              ? 'state-pill'
+                              : 'state-pill is-active'
+                          }
+                        >
                           {folder.paused ? 'Paused' : folder.mode}
                         </span>
                       </div>
@@ -594,15 +830,28 @@ export function SyncPanel({ visible, ownerId, routes, onRoute }: {
                     <div className="sync-folder-actions">
                       <button
                         type="button"
-                        className={autoSyncByFolder[folder.id] ? 'primary sync-scan-btn' : 'refresh sync-scan-btn'}
+                        className={
+                          autoSyncByFolder[folder.id]
+                            ? 'primary sync-scan-btn'
+                            : 'refresh sync-scan-btn'
+                        }
                         disabled={busy}
                         title="Automatically sync every 20 seconds when peer is reachable"
                         onClick={() => toggleAutoSync(folder.id)}
                       >
                         <RefreshCw size={13} aria-hidden="true" />
-                        <span>{autoSyncByFolder[folder.id] ? 'Auto-sync: On' : 'Auto-sync'}</span>
+                        <span>
+                          {autoSyncByFolder[folder.id]
+                            ? 'Auto-sync: On'
+                            : 'Auto-sync'}
+                        </span>
                       </button>
-                      <button type="button" className="refresh sync-scan-btn" disabled={busy} onClick={() => void scanFolder(folder.id)}>
+                      <button
+                        type="button"
+                        className="refresh sync-scan-btn"
+                        disabled={busy}
+                        onClick={() => void scanFolder(folder.id)}
+                      >
                         <RefreshCw size={13} aria-hidden="true" />
                         <span>Scan</span>
                       </button>
@@ -611,10 +860,18 @@ export function SyncPanel({ visible, ownerId, routes, onRoute }: {
                         className="refresh sync-icon-btn"
                         disabled={busy}
                         title={folder.paused ? 'Resume sync' : 'Pause sync'}
-                        aria-label={folder.paused ? `Resume ${folder.id}` : `Pause ${folder.id}`}
+                        aria-label={
+                          folder.paused
+                            ? `Resume ${folder.id}`
+                            : `Pause ${folder.id}`
+                        }
                         onClick={() => void togglePause(folder)}
                       >
-                        {folder.paused ? <Play size={14} aria-hidden="true" /> : <Pause size={14} aria-hidden="true" />}
+                        {folder.paused ? (
+                          <Play size={14} aria-hidden="true" />
+                        ) : (
+                          <Pause size={14} aria-hidden="true" />
+                        )}
                       </button>
                       <button
                         type="button"
@@ -635,13 +892,19 @@ export function SyncPanel({ visible, ownerId, routes, onRoute }: {
                     </code>
                   </div>
                   <div className="sync-folder-meta">
-                    <span>{folder.fileCount} {folder.fileCount === 1 ? 'file' : 'files'}</span>
+                    <span>
+                      {folder.fileCount}{' '}
+                      {folder.fileCount === 1 ? 'file' : 'files'}
+                    </span>
                     <span>·</span>
                     <span>{formatBytes(folder.totalBytes)}</span>
                     {folder.lastScanAt && (
                       <>
                         <span>·</span>
-                        <span>Scanned {new Date(folder.lastScanAt).toLocaleTimeString()}</span>
+                        <span>
+                          Scanned{' '}
+                          {new Date(folder.lastScanAt).toLocaleTimeString()}
+                        </span>
                       </>
                     )}
                   </div>
@@ -651,130 +914,207 @@ export function SyncPanel({ visible, ownerId, routes, onRoute }: {
                       <ul className="sync-files-list">
                         {folder.files.slice(0, 50).map((file) => (
                           <li key={file.relativePath}>
-                            <code title={file.relativePath}>{file.relativePath}</code>
-                            <span>{formatBytes(file.size)} · v{file.version}</span>
+                            <code title={file.relativePath}>
+                              {file.relativePath}
+                            </code>
+                            <span>
+                              {formatBytes(file.size)} · v{file.version}
+                            </span>
                           </li>
                         ))}
                       </ul>
                     </details>
                   )}
-                  {peers.length > 0 && (() => {
-                    const selectedPeer = selectedPeerByFolder[folder.id] ?? '';
-                    const isAllowed = Boolean(selectedPeer) && grants.some(
-                      (g) => g.fingerprint === selectedPeer && g.capability === 'folder-sync' && g.resource === folder.id && !g.inactive,
-                    );
-                    return (
-                    <form className="sync-peer-form" onSubmit={(event) => void syncWithPeer(event, folder.id)}>
-                      <div className="sync-peer-access">
-                        <SelectField
-                          label="Peer access & sync"
-                          name={`syncPeer-${folder.id}`}
-                          placeholder="Select paired peer"
-                          value={selectedPeer}
-                          disabled={busy}
-                          onValueChange={(val) => setSelectedPeerByFolder((prev) => ({ ...prev, [folder.id]: val }))}
-                          options={peers.map((p) => ({ value: p.fingerprint, label: pairedDeviceName(p.fingerprint, names) }))}
-                        />
-                        {selectedPeer && (
-                          <div className="sync-peer-access-buttons">
-                            {!isAllowed ? (
-                              <button
-                                type="button"
-                                className="primary sync-allow-btn"
-                                disabled={busy}
-                                onClick={() => {
-                                  setBusy(true);
-                                  void window.lanvory
-                                    .setSyncAccess(selectedPeer, folder.id, true)
-                                    .then(async (ok) => {
-                                      if (ok) {
-                                        await refresh();
-                                        setListMessage(null);
-                                        notify({
-                                          category: 'sync',
-                                          tone: 'success',
-                                          title: `Granted sync access on “${folder.id}” to ${pairedDeviceName(selectedPeer, names)}.`,
-                                        });
-                                      } else {
-                                        setListMessage({ tone: 'error', text: 'Unable to grant folder sync permission.' });
-                                      }
-                                    })
-                                    .finally(() => setBusy(false));
-                                }}
-                              >
-                                Allow
-                              </button>
-                            ) : (
-                              <button
-                                type="button"
-                                className="refresh sync-revoke-btn"
-                                disabled={busy}
-                                onClick={() => {
-                                  setBusy(true);
-                                  void window.lanvory
-                                    .setSyncAccess(selectedPeer, folder.id, false)
-                                    .then(async (ok) => {
-                                      if (ok) {
-                                        await refresh();
-                                        setListMessage(null);
-                                        notify({
-                                          category: 'sync',
-                                          tone: 'info',
-                                          title: `Revoked sync access on “${folder.id}” for ${pairedDeviceName(selectedPeer, names)}.`,
-                                        });
-                                      } else {
-                                        setListMessage({ tone: 'error', text: 'Unable to revoke folder sync permission.' });
-                                      }
-                                    })
-                                    .finally(() => setBusy(false));
-                                }}
-                              >
-                                Revoke
-                              </button>
+                  {peers.length > 0 &&
+                    (() => {
+                      const selectedPeer =
+                        selectedPeerByFolder[folder.id] ?? '';
+                      const isAllowed =
+                        Boolean(selectedPeer) &&
+                        grants.some(
+                          (g) =>
+                            g.fingerprint === selectedPeer &&
+                            g.capability === 'folder-sync' &&
+                            g.resource === folder.id &&
+                            !g.inactive,
+                        );
+                      return (
+                        <form
+                          className="sync-peer-form"
+                          onSubmit={(event) =>
+                            void syncWithPeer(event, folder.id)
+                          }
+                        >
+                          <div className="sync-peer-access">
+                            <SelectField
+                              label="Peer access & sync"
+                              name={`syncPeer-${folder.id}`}
+                              placeholder="Select paired peer"
+                              value={selectedPeer}
+                              disabled={busy}
+                              onValueChange={(val) =>
+                                setSelectedPeerByFolder((prev) => ({
+                                  ...prev,
+                                  [folder.id]: val,
+                                }))
+                              }
+                              options={peers.map((p) => ({
+                                value: p.fingerprint,
+                                label: pairedDeviceName(p.fingerprint, names),
+                              }))}
+                            />
+                            {selectedPeer && (
+                              <div className="sync-peer-access-buttons">
+                                {!isAllowed ? (
+                                  <button
+                                    type="button"
+                                    className="primary sync-allow-btn"
+                                    disabled={busy}
+                                    onClick={() => {
+                                      setBusy(true);
+                                      void window.lanvory
+                                        .setSyncAccess(
+                                          selectedPeer,
+                                          folder.id,
+                                          true,
+                                        )
+                                        .then(async (ok) => {
+                                          if (ok) {
+                                            await refresh();
+                                            setListMessage(null);
+                                            notify({
+                                              channel: 'toast',
+                                              category: 'sync',
+                                              tone: 'success',
+                                              title: `Granted sync access on “${folder.id}” to ${pairedDeviceName(selectedPeer, names)}.`,
+                                            });
+                                          } else {
+                                            setListMessage({
+                                              tone: 'error',
+                                              text: 'Unable to grant folder sync permission.',
+                                            });
+                                          }
+                                        })
+                                        .finally(() => setBusy(false));
+                                    }}
+                                  >
+                                    Allow
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    className="refresh sync-revoke-btn"
+                                    disabled={busy}
+                                    onClick={() => {
+                                      setBusy(true);
+                                      void window.lanvory
+                                        .setSyncAccess(
+                                          selectedPeer,
+                                          folder.id,
+                                          false,
+                                        )
+                                        .then(async (ok) => {
+                                          if (ok) {
+                                            await refresh();
+                                            setListMessage(null);
+                                            notify({
+                                              channel: 'toast',
+                                              category: 'sync',
+                                              tone: 'info',
+                                              title: `Revoked sync access on “${folder.id}” for ${pairedDeviceName(selectedPeer, names)}.`,
+                                            });
+                                          } else {
+                                            setListMessage({
+                                              tone: 'error',
+                                              text: 'Unable to revoke folder sync permission.',
+                                            });
+                                          }
+                                        })
+                                        .finally(() => setBusy(false));
+                                    }}
+                                  >
+                                    Revoke
+                                  </button>
+                                )}
+                              </div>
                             )}
                           </div>
-                        )}
-                      </div>
-                      {selectedPeer && isAllowed && (() => {
-                        const peerRoute = routes?.[selectedPeer];
-                        const useP2P = !forceLanByFolder[folder.id] && isP2PRoute(peerRoute);
-                        return (
-                        <div className="trust-form sync-peer-connect" key={selectedPeer}>
-                          {useP2P ? (
-                            <div className="paired-device-meta-row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
-                              <span className="paired-method-badge is-p2p">Bluetooth + Wi-Fi P2P</span>
-                              <button
-                                type="button"
-                                className="refresh"
-                                style={{ minHeight: 28, padding: '0 10px', fontSize: '.76rem' }}
-                                onClick={() => setForceLanByFolder((prev) => ({ ...prev, [folder.id]: true }))}
-                              >
-                                Use LAN address instead
-                              </button>
-                            </div>
-                          ) : (
-                            <PeerConnectionFields
-                              suggestedEndpoint={lanSuggestedEndpoint(peerRoute)}
-                              endpointLabel="Peer Lanvory address"
-                              adapterLabel="Network adapter"
-                              disabled={busy}
-                              onReady={(ready) => setConnectionReadyByFolder((prev) => ({ ...prev, [folder.id]: ready }))}
-                            />
-                          )}
-                          <button
-                            type="submit"
-                            className="primary sync-now-btn"
-                            disabled={busy || folder.paused || (!useP2P && !connectionReadyByFolder[folder.id])}
-                          >
-                            <RefreshCw size={14} aria-hidden="true" />
-                            <span>Sync now</span>
-                          </button>
-                        </div>
-                        );
-                      })()}
-                    </form>
-                    );
-                  })()}
+                          {selectedPeer &&
+                            isAllowed &&
+                            (() => {
+                              const peerRoute = routes?.[selectedPeer];
+                              const useP2P =
+                                !forceLanByFolder[folder.id] &&
+                                isP2PRoute(peerRoute);
+                              return (
+                                <div
+                                  className="trust-form sync-peer-connect"
+                                  key={selectedPeer}
+                                >
+                                  {useP2P ? (
+                                    <div
+                                      className="paired-device-meta-row"
+                                      style={{
+                                        justifyContent: 'space-between',
+                                        alignItems: 'center',
+                                      }}
+                                    >
+                                      <span className="paired-method-badge is-p2p">
+                                        Bluetooth + Wi-Fi P2P
+                                      </span>
+                                      <button
+                                        type="button"
+                                        className="refresh"
+                                        style={{
+                                          minHeight: 28,
+                                          padding: '0 10px',
+                                          fontSize: '.76rem',
+                                        }}
+                                        onClick={() =>
+                                          setForceLanByFolder((prev) => ({
+                                            ...prev,
+                                            [folder.id]: true,
+                                          }))
+                                        }
+                                      >
+                                        Use LAN address instead
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <PeerConnectionFields
+                                      suggestedEndpoint={lanSuggestedEndpoint(
+                                        peerRoute,
+                                      )}
+                                      endpointLabel="Peer Lanvory address"
+                                      adapterLabel="Network adapter"
+                                      disabled={busy}
+                                      onReady={(ready) =>
+                                        setConnectionReadyByFolder((prev) => ({
+                                          ...prev,
+                                          [folder.id]: ready,
+                                        }))
+                                      }
+                                    />
+                                  )}
+                                  <button
+                                    type="submit"
+                                    className="primary sync-now-btn"
+                                    disabled={
+                                      busy ||
+                                      folder.paused ||
+                                      (!useP2P &&
+                                        !connectionReadyByFolder[folder.id])
+                                    }
+                                  >
+                                    <RefreshCw size={14} aria-hidden="true" />
+                                    <span>Sync now</span>
+                                  </button>
+                                </div>
+                              );
+                            })()}
+                        </form>
+                      );
+                    })()}
                 </li>
               ))}
             </ul>
@@ -799,7 +1139,12 @@ export function SyncPanel({ visible, ownerId, routes, onRoute }: {
                   placeholder="No directory selected"
                   aria-label="Selected directory path"
                 />
-                <button type="button" className="refresh" disabled={busy} onClick={() => void pickDirectory()}>
+                <button
+                  type="button"
+                  className="refresh"
+                  disabled={busy}
+                  onClick={() => void pickDirectory()}
+                >
                   Choose folder
                 </button>
               </div>
@@ -823,7 +1168,12 @@ export function SyncPanel({ visible, ownerId, routes, onRoute }: {
               disabled={busy}
               options={modeOptions}
               onValueChange={(v) => {
-                if (v === 'send-only' || v === 'receive-only' || v === 'bidirectional') setMode(v);
+                if (
+                  v === 'send-only' ||
+                  v === 'receive-only' ||
+                  v === 'bidirectional'
+                )
+                  setMode(v);
               }}
             />
             {peers.length > 0 && (
@@ -836,12 +1186,22 @@ export function SyncPanel({ visible, ownerId, routes, onRoute }: {
                 onValueChange={setAddSharePeer}
                 options={[
                   { value: '__none__', label: 'Keep private for now' },
-                  ...peers.map((p) => ({ value: p.fingerprint, label: pairedDeviceName(p.fingerprint, names) })),
+                  ...peers.map((p) => ({
+                    value: p.fingerprint,
+                    label: pairedDeviceName(p.fingerprint, names),
+                  })),
                 ]}
               />
             )}
-            <button type="submit" className="primary" disabled={busy || !pickedPath}>
-              <Plus size={16} aria-hidden="true" /> {addSharePeer && addSharePeer !== '__none__' ? 'Add & Share folder' : 'Add folder'}
+            <button
+              type="submit"
+              className="primary"
+              disabled={busy || !pickedPath}
+            >
+              <Plus size={16} aria-hidden="true" />{' '}
+              {addSharePeer && addSharePeer !== '__none__'
+                ? 'Add & Share folder'
+                : 'Add folder'}
             </button>
           </form>
           <SyncBanner feedback={addMessage} />

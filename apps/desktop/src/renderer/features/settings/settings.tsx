@@ -1,3 +1,4 @@
+import { InlineNotice } from '../../components/inline-notice';
 import { WorkspaceTabs, WorkspaceTabPanel } from '../../components/workspace-tabs';
 import { version as appVersion } from '../../../../package.json';
 import {
@@ -182,7 +183,12 @@ export function SettingsPanel({ name, onRename, textSize, onTextSizeChange, them
     setReportMessage('');
     const copied = await window.lanvory.copyNetworkReport().catch(() => false);
     if (copied) {
-      notify({ category: 'system', tone: 'success', title: 'Diagnostic report copied.' });
+      notify({
+        channel: 'toast',
+        category: 'system',
+        tone: 'success',
+        title: 'Diagnostic report copied.',
+      });
     } else {
       setReportMessage('Unable to copy the diagnostic report.');
     }
@@ -203,6 +209,7 @@ export function SettingsPanel({ name, onRename, textSize, onTextSizeChange, them
     if (saved) {
       setMessage('');
       notify({
+        channel: 'toast',
         category: 'system',
         tone: 'success',
         title: 'Device name saved.',
@@ -228,24 +235,83 @@ export function SettingsPanel({ name, onRename, textSize, onTextSizeChange, them
             <PanelHeading icon={Palette} id="settings-appearance" title="Appearance"
               description="Customize visual themes, typography scaling, interface density, and animations." />
             <div className="settings-options">
-              <SelectField label="Theme" name="theme" value={theme}
-                options={[{ value: 'dark', label: 'Dark' }, { value: 'light', label: 'Light' }, { value: 'system', label: 'System' }]}
-                onValueChange={(value) => { if (value === 'dark' || value === 'light' || value === 'system') setThemeSaved(onThemeChange(value)); }} />
-              {!themeSaved && <p className="settings-status is-error" role="status">Theme changed for this session. Unable to save the preference.</p>}
-              <SelectField label="Text size" name="textSize" value={textSize}
-                options={[{ value: 'default', label: 'Default' }, { value: 'large', label: 'Large' }]}
-                onValueChange={(value) => { setTextSizeSaved(onTextSizeChange(value === 'large' ? 'large' : 'default')); }} />
-              {!textSizeSaved && <p className="settings-status is-error" role="status">Text size changed for this session. Unable to save the preference.</p>}
-              <SelectField label="Interface density" name="density" value={density}
-                options={[{ value: 'comfortable', label: 'Comfortable' }, { value: 'compact', label: 'Compact' }]}
-                onValueChange={(value) => { setDensitySaved(onDensityChange(value === 'compact' ? 'compact' : 'comfortable')); }} />
-              {!densitySaved && <p className="settings-status is-error" role="status">Interface density changed for this session. Unable to save the preference.</p>}
+              <SelectField
+                label="Theme"
+                name="theme"
+                value={theme}
+                options={[
+                  { value: 'dark', label: 'Dark' },
+                  { value: 'light', label: 'Light' },
+                  { value: 'system', label: 'System' },
+                ]}
+                onValueChange={(value) => {
+                  if (
+                    value === 'dark' ||
+                    value === 'light' ||
+                    value === 'system'
+                  )
+                    setThemeSaved(onThemeChange(value));
+                }}
+              />
+              {!themeSaved && (
+                <InlineNotice
+                  message="Theme changed for this session. Unable to save the preference."
+                  tone="error"
+                />
+              )}
+              <SelectField
+                label="Text size"
+                name="textSize"
+                value={textSize}
+                options={[
+                  { value: 'default', label: 'Default' },
+                  { value: 'large', label: 'Large' },
+                ]}
+                onValueChange={(value) => {
+                  setTextSizeSaved(
+                    onTextSizeChange(value === 'large' ? 'large' : 'default'),
+                  );
+                }}
+              />
+              {!textSizeSaved && (
+                <InlineNotice
+                  message="Text size changed for this session. Unable to save the preference."
+                  tone="error"
+                />
+              )}
+              <SelectField
+                label="Interface density"
+                name="density"
+                value={density}
+                options={[
+                  { value: 'comfortable', label: 'Comfortable' },
+                  { value: 'compact', label: 'Compact' },
+                ]}
+                onValueChange={(value) => {
+                  setDensitySaved(
+                    onDensityChange(
+                      value === 'compact' ? 'compact' : 'comfortable',
+                    ),
+                  );
+                }}
+              />
+              {!densitySaved && (
+                <InlineNotice
+                  message="Interface density changed for this session. Unable to save the preference."
+                  tone="error"
+                />
+              )}
               <label className="settings-toggle">
                 <span>Reduce motion<small>Skip interface transitions. Your system preference also applies.</small></span>
                 <Checkbox id="settings-reducedMotion" aria-label="Reduce motion"
                   checked={reducedMotion} onCheckedChange={(checked) => setMotionSaved(onReducedMotionChange(checked === true))} />
               </label>
-              {!motionSaved && <p className="settings-status is-error" role="status">Motion changed for this session. Unable to save the preference.</p>}
+              {!motionSaved && (
+                <InlineNotice
+                  message="Motion changed for this session. Unable to save the preference."
+                  tone="error"
+                />
+              )}
             </div>
           </section>
 
@@ -263,9 +329,24 @@ export function SettingsPanel({ name, onRename, textSize, onTextSizeChange, them
                     onCheckedChange={(checked) => void saveLoginItem(checked === true)} />
                 </label>
               )}
-              {loginItem === 'requires-approval' && <p className="settings-status is-warning" role="status">Allow Lanvory under Login Items in System Settings.</p>}
-              {loginItem === 'not-found' && <p className="settings-status is-warning" role="status">macOS could not find Lanvory as a login item.</p>}
-              {loginItemError && <p className="settings-status is-error" role="status">Unable to access or update the login item.</p>}
+              {loginItem === 'requires-approval' && (
+                <InlineNotice
+                  message="Allow Lanvory under Login Items in System Settings."
+                  tone="warning"
+                />
+              )}
+              {loginItem === 'not-found' && (
+                <InlineNotice
+                  message="macOS could not find Lanvory as a login item."
+                  tone="warning"
+                />
+              )}
+              {loginItemError && (
+                <InlineNotice
+                  message="Unable to access or update the login item."
+                  tone="error"
+                />
+              )}
               {pairingAlerts !== null && (
                 <label className="settings-toggle">
                   <span>Pairing notifications<small>Get an alert when a device asks to pair.</small></span>
@@ -273,7 +354,12 @@ export function SettingsPanel({ name, onRename, textSize, onTextSizeChange, them
                     onCheckedChange={(checked) => void saveAlerts(checked === true)} />
                 </label>
               )}
-              {alertsError && <p className="settings-status is-error" role="status">Unable to access or save the notification preference.</p>}
+              {alertsError && (
+                <InlineNotice
+                  message="Unable to access or save the notification preference."
+                  tone="error"
+                />
+              )}
               {minimized !== null && (
                 <label className="settings-toggle">
                   <span>Start minimized<small>Keep the window out of the way when Lanvory opens.</small></span>
@@ -281,7 +367,12 @@ export function SettingsPanel({ name, onRename, textSize, onTextSizeChange, them
                     onCheckedChange={(checked) => void saveStartup(checked === true)} />
                 </label>
               )}
-              {startupError && <p className="settings-status is-error" role="status">Unable to access the startup preference.</p>}
+              {startupError && (
+                <InlineNotice
+                  message="Unable to access the startup preference."
+                  tone="error"
+                />
+              )}
             </div>
           </section>
         </div>
@@ -320,11 +411,7 @@ export function SettingsPanel({ name, onRename, textSize, onTextSizeChange, them
                 </label>
               </form>
             )}
-            {message && (
-              <p role="status" className={`settings-status ${message.includes('saved') ? 'is-success' : 'is-error'}`}>
-                {message}
-              </p>
-            )}
+            {message && <InlineNotice message={message} tone="error" />}
             {fingerprint && (
               <div className="settings-fingerprint-box">
                 <div className="settings-fingerprint-info">
@@ -365,7 +452,9 @@ export function SettingsPanel({ name, onRename, textSize, onTextSizeChange, them
               <FolderDown size={15} aria-hidden="true" />
               <span>Open inbox folder</span>
             </button>
-            {inboxMessage && <p role="status" className="settings-status">{inboxMessage}</p>}
+            {inboxMessage && (
+              <InlineNotice message={inboxMessage} tone="warning" />
+            )}
           </section>
         </div>
       </WorkspaceTabPanel>
@@ -385,8 +474,14 @@ export function SettingsPanel({ name, onRename, textSize, onTextSizeChange, them
                     setDefaultDuration(val);
                     setDurationSaved(saveDefaultDuration(val));
                   }
-                }} />
-              {!durationSaved && <p className="settings-status is-error" role="status">Unable to save default permission duration.</p>}
+                }}
+              />
+              {!durationSaved && (
+                <InlineNotice
+                  message="Unable to save default permission duration."
+                  tone="error"
+                />
+              )}
             </div>
             <div className="settings-card-footnote">
               <small>Applies to incoming file transfer and shared tunnel requests.</small>
@@ -407,7 +502,9 @@ export function SettingsPanel({ name, onRename, textSize, onTextSizeChange, them
               <Copy size={15} aria-hidden="true" />
               <span>{copyingReport ? 'Copying…' : 'Copy diagnostic report'}</span>
             </button>
-            {reportMessage && <p role="status" className="settings-status is-success">{reportMessage}</p>}
+            {reportMessage && (
+              <InlineNotice message={reportMessage} tone="error" />
+            )}
           </section>
 
           {/* Permission activity Card (Full width) */}
@@ -451,7 +548,9 @@ export function SettingsPanel({ name, onRename, textSize, onTextSizeChange, them
               <ExternalLink size={15} aria-hidden="true" />
               <span>Open-source notices</span>
             </button>
-            {noticesMessage && <p role="status" className="settings-status">{noticesMessage}</p>}
+            {noticesMessage && (
+              <InlineNotice message={noticesMessage} tone="warning" />
+            )}
           </section>
         </div>
       </WorkspaceTabPanel>

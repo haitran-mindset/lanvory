@@ -1,9 +1,8 @@
+import { InlineNotice } from '../../components/inline-notice';
 import { type FormEvent, useEffect, useState } from 'react';
 import {
-  AlertCircle,
   Bluetooth,
   Check,
-  CheckCircle2,
   ChevronLeft,
   ExternalLink,
   Eye,
@@ -15,7 +14,6 @@ import {
   FolderPlus,
   HardDrive,
   Image as ImageIcon,
-  Info,
   Laptop,
   Layers,
   MoreHorizontal,
@@ -114,13 +112,7 @@ type MountFeedback = { tone: 'success' | 'info' | 'error'; text: string } | null
 
 function MountBanner({ feedback }: { feedback: MountFeedback }) {
   if (!feedback) return null;
-  const Icon = feedback.tone === 'success' ? CheckCircle2 : feedback.tone === 'error' ? AlertCircle : Info;
-  return (
-    <div className={`sync-feedback-banner is-${feedback.tone}`} role="status">
-      <Icon size={15} aria-hidden="true" />
-      <span>{feedback.text}</span>
-    </div>
-  );
+  return <InlineNotice message={feedback.text} tone={feedback.tone} />;
 }
 
 function formatBytes(bytes: number) {
@@ -412,6 +404,7 @@ export function LiveMountSection({
         setCurrentPath('/');
         setMountFeedback(null);
         notify({
+          channel: 'toast',
           category: 'sync',
           tone: 'success',
           title: `Opened remote folder: ${parsed.data.remoteId}`,

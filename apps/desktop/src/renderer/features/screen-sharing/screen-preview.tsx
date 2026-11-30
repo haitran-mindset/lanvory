@@ -3,6 +3,7 @@ import { AppWindow, Monitor, RefreshCw, ScanLine, Square } from 'lucide-react';
 import { PanelHeading } from '../../components/panel-heading';
 import type { ScreenSource } from '../../../shared/desktop-api';
 import { ScreenSession } from './screen-session';
+import { InlineNotice } from '../../components/inline-notice';
 import type { PeerRoute } from '../sharing/sharing';
 import './screen-sharing.css';
 
@@ -123,11 +124,14 @@ export function ScreenPreview({
       if (!(await window.lanvory.selectScreenPreviewSource(selection)))
         throw new Error('Source unavailable');
       if (request !== generation.current) return;
+      const videoConstraints = {
+        width: { ideal: 3840 },
+        height: { ideal: 2160 },
+        resizeMode: 'none',
+        frameRate: { ideal: 30, max: 30 },
+      };
       const capture = await navigator.mediaDevices.getDisplayMedia({
-        video: {
-          width: { ideal: 3840, max: 3840 },
-          frameRate: { ideal: 30, max: 30 },
-        },
+        video: videoConstraints,
         audio: false,
       });
       if (request !== generation.current || !video.current) {
@@ -265,7 +269,7 @@ export function ScreenPreview({
         playsInline
         aria-label="Local screen preview"
       />
-      {message && <p role="status">{message}</p>}
+      {message && <InlineNotice message={message} tone="warning" />}
       <ScreenSession
         error={sessionError}
         setError={setSessionError}

@@ -1,0 +1,26 @@
+p.inline-notice {
+  --notice-accent: var(--accent);
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 14px 0 0;
+  padding: 10px 12px;
+  border-inline-start: 3px solid var(--notice-accent);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--panel) 89%, var(--notice-accent));
+  color: var(--foreground);
+  font-weight: 550;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+p.inline-notice[data-tone="error"] {
+  --notice-accent: light-dark(#a32a37, #f39199);
+}
+p.inline-notice[data-tone="warning"] {
+  --notice-accent: light-dark(#8a560e, #edbb74);
+}
+.inline-notice svg {
+  flex: none;
+  margin-block-start: 2px;
+  color: var(--notice-accent);
+}

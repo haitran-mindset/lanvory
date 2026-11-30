@@ -5,12 +5,14 @@ import { SelectField } from '../../components/ui/select';
 import { useNotifications } from '../../components/notifications';
 import { pairedDeviceName } from '../../services/paired-names';
 import type { PeerRoute } from '../sharing/sharing';
+import { InlineNotice } from '../../components/inline-notice';
 
 const format = 'jpeg/1';
 const hdFormat = 'jpeg/2';
 const uhdFormat = 'jpeg/3';
 const frameInterval = 83;
 const liveFrameInterval = 1000 / 30;
+const detailFrameInterval = 1000 / 24;
 const base64Bytes: Uint8ArrayConstructor & {
   fromBase64?: (frame: string) => Uint8Array<ArrayBuffer>;
 } = Uint8Array;
@@ -28,6 +30,22 @@ const hdProfiles = [
   { width: 960, quality: 0.76 },
   ...legacyProfiles.slice(1),
 ];
+const uhdProfiles = [
+  { width: 3840, quality: 1 },
+  { width: 3840, quality: 0.94 },
+  { width: 3840, quality: 0.86 },
+  { width: 3200, quality: 0.9 },
+  { width: 2560, quality: 0.97 },
+  { width: 2560, quality: 0.92 },
+  { width: 2560, quality: 0.84 },
+  { width: 1920, quality: 0.96 },
+  { width: 1920, quality: 0.85 },
+  { width: 1600, quality: 0.88 },
+  ...hdProfiles.slice(2),
+];
+const initialUHDLevel = uhdProfiles.findIndex(
+  ({ width, quality }) => width === 2560 && quality === 0.92,
+);
 const qualityModes = {
   [format]: {
     profiles: legacyProfiles,
@@ -42,13 +60,7 @@ const qualityModes = {
     slowFrame: 180,
   },
   [uhdFormat]: {
-    profiles: [
-      { width: 3840, quality: 0.92 },
-      { width: 3840, quality: 0.8 },
-      { width: 3200, quality: 0.88 },
-      { width: 2560, quality: 0.87 },
-      ...hdProfiles,
-    ],
+    profiles: uhdProfiles,
     maxBytes: uhdFrameBytes,
     maxHeight: 2160,
     slowFrame: 180,
@@ -231,7 +243,13 @@ export function ScreenSession({
     setBusy(false);
     setPhase('');
     setError(toast ? '' : message);
-    if (toast) notify({ category: 'sharing', tone: 'info', title: message });
+    if (toast)
+      notify({
+        channel: 'toast',
+        category: 'sharing',
+        tone: 'info',
+        title: message,
+      });
   }
 
   useEffect(
@@ -299,8 +317,7 @@ export function ScreenSession({
       targetPage: 'Screen Sharing',
       actionLabel: 'Review invitation',
       dedupeKey: `screen-sharing:${incoming.id}`,
-      toast: false,
-      record: true,
+      channel: 'notification',
     });
   }, [incoming, names, notify, windowVisible]);
 
@@ -323,6 +340,7 @@ export function ScreenSession({
     let slowFrames = 0;
     let level = 0;
     let fastFrames = 0;
+    let liveInterval = liveFrameInterval;
     let lastFrame = Date.now();
     const canvas = document.createElement('canvas');
 
@@ -382,10 +400,7 @@ export function ScreenSession({
           prefetched = undefined;
           let encoded = await next?.frame;
           if (disposed || current.current !== session) return;
-          if (
-            !encoded ||
-            (next && start - next.started > liveFrameInterval * 2)
-          )
+          if (!encoded || (next && start - next.started > liveInterval * 2))
             encoded = await captureFrame();
           if (disposed || current.current !== session) return;
           if (encoded) {
@@ -410,14 +425,14 @@ export function ScreenSession({
                 frame: captureFrame(),
               };
             },
-            Math.max(0, liveFrameInterval - (performance.now() - start)),
+            Math.max(0, liveInterval - (performance.now() - start)),
           );
         }
         const reply = view.safeParse(await tell(session.route, signal));
         clearTimeout(captureTimer);
         if (disposed) return;
         if (!reply.success && streaming && ++missedFrames < 3) {
-          timer = setTimeout(tick, liveFrameInterval);
+          timer = setTimeout(tick, liveInterval);
           return;
         }
         missedFrames = 0;
@@ -445,13 +460,11 @@ export function ScreenSession({
           frameFormat = reply.data.answer;
           streaming = reply.data.stream === true;
           binaryMedia = streaming && reply.data.binary === true;
-          if (streaming && frameFormat === uhdFormat)
-            level = qualityModes[frameFormat].profiles.findIndex(
-              ({ width }) => width === 1280,
-            );
+          if (streaming && frameFormat === uhdFormat) level = initialUHDLevel;
           accepted = true;
           setPhase('');
           notify({
+            channel: 'toast',
             category: 'sharing',
             tone: 'success',
             title: 'Sharing your screen',
@@ -460,18 +473,30 @@ export function ScreenSession({
         if (sendingFrame) {
           const elapsed = performance.now() - start;
           const mode = qualityModes[frameFormat];
-          const budget = streaming ? liveFrameInterval : frameInterval;
-          if (elapsed > (streaming ? budget * 1.15 : mode.slowFrame)) {
+          const budget = streaming ? liveInterval : frameInterval;
+          if (elapsed > (streaming ? budget * 1.25 : mode.slowFrame)) {
             fastFrames = 0;
-            if (++slowFrames >= (streaming ? 2 : 3)) {
-              level = Math.min(level + 1, mode.profiles.length - 1);
+            if (++slowFrames >= 3 || (streaming && elapsed > budget * 2)) {
+              if (
+                streaming &&
+                liveInterval === liveFrameInterval &&
+                elapsed <= detailFrameInterval * 1.25
+              ) {
+                liveInterval = detailFrameInterval;
+              } else {
+                level = Math.min(level + 1, mode.profiles.length - 1);
+              }
               slowFrames = 0;
             }
           } else {
             slowFrames = 0;
-            if (level > 0 && elapsed < budget * (streaming ? 0.65 : 0.85)) {
-              if (++fastFrames >= (streaming ? 90 : 24)) {
-                level--;
+            const canRestoreMotion =
+              liveInterval === detailFrameInterval &&
+              elapsed < liveFrameInterval * 0.8;
+            if (canRestoreMotion || (level > 0 && elapsed < budget * 0.85)) {
+              if (++fastFrames >= (streaming ? 36 : 24)) {
+                if (canRestoreMotion) liveInterval = liveFrameInterval;
+                else level--;
                 fastFrames = 0;
               }
             } else {
@@ -521,7 +546,7 @@ export function ScreenSession({
           ? frameInterval
           : accepted
             ? streaming
-              ? liveFrameInterval
+              ? liveInterval
               : frameInterval
             : 500;
       timer = setTimeout(
@@ -611,6 +636,7 @@ export function ScreenSession({
     } else {
       setPhase('');
       notify({
+        channel: 'toast',
         category: 'sharing',
         tone: 'info',
         title: 'Invitation declined.',
@@ -675,7 +701,12 @@ export function ScreenSession({
           </button>
         </>
       )}
-      {(error || phase) && <p role="status">{error || phase}</p>}
+      {(error || phase) && (
+        <InlineNotice
+          message={error || phase}
+          tone={error ? 'error' : 'info'}
+        />
+      )}
       {session && (
         <button
           type="button"
@@ -702,6 +733,7 @@ export function ScreenSession({
                     .then((opened) => {
                       if (!opened)
                         notify({
+                          channel: 'toast',
                           category: 'sharing',
                           tone: 'error',
                           title: 'Could not open the screen viewer.',
@@ -709,6 +741,7 @@ export function ScreenSession({
                     })
                     .catch(() =>
                       notify({
+                        channel: 'toast',
                         category: 'sharing',
                         tone: 'error',
                         title: 'Could not open the screen viewer.',

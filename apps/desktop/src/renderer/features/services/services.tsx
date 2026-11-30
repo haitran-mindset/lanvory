@@ -1,3 +1,4 @@
+import { InlineNotice } from '../../components/inline-notice';
 import { WorkspaceTabs, WorkspaceTabPanel } from '../../components/workspace-tabs';
 import { type FormEvent, useEffect, useState } from "react";
 import { SelectField, accessDurations } from "../../components/ui/select";
@@ -120,6 +121,7 @@ export function Services({
       if (result.ok) {
         setMessage("");
         notify({
+          channel: 'toast',
           category: "services",
           tone: "success",
           title: "Service settings updated.",
@@ -182,7 +184,10 @@ export function Services({
       </h2>
       {snapshot === undefined && <p>Loading services…</p>}
       {snapshot === null && (
-        <p role="status">Unable to load services. Reconnecting…</p>
+        <InlineNotice
+          message="Unable to load services. Reconnecting…"
+          tone="error"
+        />
       )}
       <WorkspaceTabs name="services" label="Services sections" active={tab} onChange={setTab} tabs={[{ id: 'share', label: 'Share locally', icon: Server }, { id: 'connect', label: 'Connect remotely', icon: ArrowDownLeft }]} />
       <WorkspaceTabPanel name="services" id="share" active={tab}>
@@ -661,7 +666,16 @@ export function Services({
           ))}
         </section>
       </WorkspaceTabPanel>
-      {message && <p role="status">{message}</p>}
+      {message && (
+        <InlineNotice
+          message={message}
+          tone={
+            message === 'No services are currently shared with this device.'
+              ? 'info'
+              : 'error'
+          }
+        />
+      )}
     </section>
   );
 }

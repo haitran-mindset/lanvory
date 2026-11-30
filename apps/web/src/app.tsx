@@ -640,7 +640,7 @@ export function App() {
                 <div className="compare-duel" role="tabpanel">
                   <div className="compare-duel-head">
                     <div>
-                      <span className="compare-pane-kicker">Instead of</span>
+                      <span className="compare-pane-kicker">Compared with</span>
                       <h3>{current.name}</h3>
                     </div>
                     <span className="compare-vs-pill" aria-hidden="true">
@@ -658,11 +658,13 @@ export function App() {
                     {current.pairs.map(([limitation, upgrade]) => (
                       <li key={limitation} className="compare-duel-row">
                         <div className="compare-duel-cell is-them">
-                          <X
-                            size={15}
-                            className="shrink-0 text-[#c97a7a]"
-                            aria-hidden="true"
-                          />
+                          {current.id !== "teamviewer" && (
+                            <X
+                              size={15}
+                              className="shrink-0 text-[#c97a7a]"
+                              aria-hidden="true"
+                            />
+                          )}
                           <span>{limitation}</span>
                         </div>
                         <div className="compare-duel-cell is-lanvory">
@@ -676,6 +678,14 @@ export function App() {
                       </li>
                     ))}
                   </ul>
+                  {"source" in current && (
+                    <a
+                      href={current.source}
+                      className="text-xs underline underline-offset-4"
+                    >
+                      TeamViewer LAN documentation
+                    </a>
+                  )}
                 </div>
               );
             })()}

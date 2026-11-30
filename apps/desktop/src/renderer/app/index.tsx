@@ -348,8 +348,7 @@ function AppContent({
               targetPage: 'Devices',
               actionLabel: 'Review pairing',
               dedupeKey: `pairing:${req.id}`,
-              toast: false,
-              record: true,
+              channel: 'notification',
             });
           }
         }
@@ -366,8 +365,7 @@ function AppContent({
           targetPage: 'Sharing',
           actionLabel: 'Open Sharing',
           dedupeKey: `clipboard:${snippet.sha256}`,
-          toast: false,
-          record: true,
+          channel: 'notification',
         });
       }
 
@@ -398,8 +396,7 @@ function AppContent({
             targetPage: 'Sharing',
             actionLabel: 'Review file',
             dedupeKey: `offer:${offer.id}`,
-            toast: false,
-            record: true,
+            channel: 'notification',
           });
         }
         const transfers = incoming.data?.transfers ?? [];
@@ -416,13 +413,13 @@ function AppContent({
               if (!seededTransfers.current.has(key)) {
                 seededTransfers.current.add(key);
                 notify({
+                  channel: 'toast',
                   category: 'sharing',
                   tone: item.state === 'completed' ? 'success' : 'error',
                   title: item.state === 'completed' ? `Transfer completed: ${item.name}` : `Transfer failed: ${item.name}`,
                   targetPage: 'Sharing',
                   actionLabel: 'View history',
                   dedupeKey: `transfer:${key}`,
-                  record: true,
                 });
               }
             }

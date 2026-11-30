@@ -10,6 +10,10 @@ import {
   useState,
 } from "react";
 import { SelectField } from "../../components/ui/select";
+import {
+  InlineNotice,
+  type InlineNoticeTone,
+} from "../../components/inline-notice";
 import { z } from "zod";
 import {
   ArrowUpRight,
@@ -279,8 +283,14 @@ function formatSendFailure(result: string, isP2P: boolean): string {
   if (lower.includes("not accepted") || lower.includes("declined")) {
     return "The recipient declined or did not approve the file in time.";
   }
-  if (raw) {
-    return `Could not send the file (${raw}).`;
+  if (
+    /connection refused|timed out|timeout|deadline exceeded|no route to host/.test(
+      lower,
+    )
+  ) {
+    return isP2P
+      ? "Could not reach the recipient. Keep Lanvory open on both devices, reconnect over Bluetooth + Wi-Fi P2P, then try again."
+      : "Could not reach the recipient. Keep Lanvory open and Local Network enabled on the other device, then try again.";
   }
   return isP2P
     ? "Could not send the file. Check the recipient’s file permissions, or reconnect over Bluetooth + P2P and try again."
@@ -388,7 +398,10 @@ export function Sharing({
   const [replying, setReplying] = useState<string>();
   const [openingInbox, setOpeningInbox] = useState(false);
   const [inboxMessage, setInboxMessage] = useState("");
-  const [sendMessage, setSendMessage] = useState("");
+  const [sendNotice, setSendNotice] = useState<{
+    message: string;
+    tone: InlineNoticeTone;
+  }>();
   const [offerMessage, setOfferMessage] = useState("");
   const [pendingHistoryRemoval, setPendingHistoryRemoval] = useState<string>();
   const [confirmingClearAll, setConfirmingClearAll] = useState(false);
@@ -444,6 +457,10 @@ export function Sharing({
           : "Unable to open the inbox folder.",
     );
     setOpeningInbox(false);
+  }
+
+  function setSendMessage(message: string, tone: InlineNoticeTone = "error") {
+    setSendNotice(message ? { message, tone } : undefined);
   }
 
   async function revealInboxFile(fileName: string) {
@@ -524,7 +541,10 @@ export function Sharing({
       if (Array.isArray(result) && result.length) {
         setSelectedFiles(result);
       } else if (result !== null) {
-        setSendMessage("No regular files found in the selected folder.");
+        setSendMessage(
+          "No regular files found in the selected folder.",
+          "warning",
+        );
       }
     } catch {
       setSendMessage("Unable to open the folder picker.");
@@ -542,6 +562,7 @@ export function Sharing({
     }
     setSendMessage(
       `Select “${item.name}” to resend${item.fingerprint ? ` to ${pairedDeviceName(item.fingerprint, names)}` : ""}.`,
+      "info",
     );
     openTab("send");
   }
@@ -590,8 +611,10 @@ export function Sharing({
           count > 1
             ? `The peer confirmed all ${count} files were received and verified.`
             : "The peer confirmed the file was received and verified.",
+          "success",
         );
         notify({
+          channel: "toast",
           category: "sharing",
           tone: "success",
           title: count > 1 ? `Sent ${count} files` : "File sent",
@@ -609,6 +632,7 @@ export function Sharing({
           result === "cancelled"
             ? "Send cancelled."
             : formatSendFailure(result, Boolean(p2pRoute)),
+          result === "cancelled" ? "info" : "error",
         );
       }
     } catch {
@@ -634,6 +658,7 @@ export function Sharing({
           },
       );
       notify({
+        channel: "toast",
         category: "sharing",
         tone: allow ? "success" : "info",
         title: allow ? "File offer approved" : "File offer declined",
@@ -666,7 +691,12 @@ export function Sharing({
     }
     if (removed) {
       setHistoryMessage("");
-      notify({ category: "sharing", tone: "info", title: "Entry removed from history." });
+      notify({
+        channel: "toast",
+        category: "sharing",
+        tone: "info",
+        title: "Entry removed from history.",
+      });
     } else {
       setHistoryMessage("Unable to remove the history entry. Try again.");
     }
@@ -693,7 +723,12 @@ export function Sharing({
     }
     if (cleared) {
       setHistoryMessage("");
-      notify({ category: "sharing", tone: "info", title: "Transfer history cleared." });
+      notify({
+        channel: "toast",
+        category: "sharing",
+        tone: "info",
+        title: "Transfer history cleared.",
+      });
     } else {
       setHistoryMessage("Unable to clear transfer history. Try again.");
     }
@@ -759,7 +794,10 @@ export function Sharing({
       </div>
       {activity === undefined && <p>Reading transfer activity…</p>}
       {activity === null && (
-        <p role="status">Unable to load file activity. Reconnecting…</p>
+        <InlineNotice
+          message="Unable to load file activity. Reconnecting…"
+          tone="error"
+        />
       )}
       <div className="sharing-tab-panel" id="sharing-panel-send" role="tabpanel" aria-labelledby="sharing-tab-send" hidden={activeTab !== "send"} tabIndex={0}>
         <section id="sharing-send" className="operation-card sharing-compose" tabIndex={-1} aria-labelledby="sharing-send-heading">
@@ -803,7 +841,10 @@ export function Sharing({
               </p>
             )}
             {recipients === null && (
-              <p role="status">Unable to load paired devices.</p>
+              <InlineNotice
+                message="Unable to load paired devices."
+                tone="error"
+              />
             )}
             {recipientAvailable && (p2pRoute || route?.adapter) && (
               <div className="paired-device-meta-row">
@@ -951,9 +992,7 @@ export function Sharing({
               )
             )}
           </form>
-          <p className="sharing-feedback" role="status">
-            {sendMessage}
-          </p>
+          {sendNotice && <InlineNotice {...sendNotice} />}
         </section>
       </div>
       <div className="sharing-tab-panel" id="sharing-panel-incoming" role="tabpanel" aria-labelledby="sharing-tab-incoming" hidden={activeTab !== "incoming"} tabIndex={0}>
@@ -988,8 +1027,10 @@ export function Sharing({
               )}
             </div>
           )}
-          {inboxMessage && <p role="status">{inboxMessage}</p>}
-          <p className="sharing-feedback" role="status">{offerMessage}</p>
+          {inboxMessage && (
+            <InlineNotice message={inboxMessage} tone="warning" />
+          )}
+          {offerMessage && <InlineNotice message={offerMessage} tone="error" />}
           {activity?.offers.length === 0 && (
             <div className="incoming-queue-empty">
               <div className="incoming-tray-mark" aria-hidden="true"><Inbox size={30} strokeWidth={1.5} /></div>
@@ -1166,11 +1207,14 @@ export function Sharing({
               ) : null
             }
           />
-          <p className="sharing-feedback" role="status">
-            {historyMessage}
-          </p>
+          {historyMessage && (
+            <InlineNotice message={historyMessage} tone="error" />
+          )}
           {activity?.historyUnavailable && (
-            <p role="status">Persistent history could not be read or saved.</p>
+            <InlineNotice
+              message="Persistent history could not be read or saved."
+              tone="warning"
+            />
           )}
           {activity && history.length === 0 && (
             <p className="panel-empty">No past transfers yet.</p>

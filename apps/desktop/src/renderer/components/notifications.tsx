@@ -33,8 +33,7 @@ export type AppNotification = {
 };
 
 export type NotifyInput = Omit<AppNotification, 'id' | 'createdAt' | 'read'> & {
-  toast?: boolean;
-  record?: boolean;
+  channel: 'notification' | 'toast';
 };
 
 type NotificationContextValue = {
@@ -104,24 +103,24 @@ export function NotificationsProvider({
     setToasts((prev) => prev.filter((item) => item.id !== id));
   }, []);
 
-  const notify = useCallback(
-    (input: NotifyInput) => {
-      if (input.dedupeKey) {
-        if (seenKeys.current.has(input.dedupeKey)) return;
-        seenKeys.current.add(input.dedupeKey);
-      }
-      const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-      const { toast = true, record = false, ...rest } = input;
-      const entry: AppNotification = {
-        ...rest,
-        id,
-        createdAt: Date.now(),
-        read: false,
-      };
-      if (record) {
-        setItems((prev) => [entry, ...prev].slice(0, 40));
-      }
-      if (!toast) return;
+  const notify = useCallback((input: NotifyInput) => {
+    if (input.dedupeKey) {
+      const key = `${input.channel}:${input.dedupeKey}`;
+      if (seenKeys.current.has(key)) return;
+      seenKeys.current.add(key);
+    }
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const { channel, ...rest } = input;
+    const entry: AppNotification = {
+      ...rest,
+      id,
+      createdAt: Date.now(),
+      read: false,
+    };
+    if (channel === 'notification') {
+      setItems((prev) => [entry, ...prev].slice(0, 40));
+      return;
+    }
 
       setToasts((prev) => [entry, ...prev].slice(0, 4));
 
@@ -145,9 +144,6 @@ export function NotificationsProvider({
 
   const clearAll = useCallback(() => {
     setItems([]);
-    setToasts([]);
-    for (const timer of timers.current.values()) clearTimeout(timer);
-    timers.current.clear();
   }, []);
 
   const unreadCount = items.reduce((acc, item) => acc + (item.read ? 0 : 1), 0);

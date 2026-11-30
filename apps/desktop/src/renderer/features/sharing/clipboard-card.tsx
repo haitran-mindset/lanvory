@@ -1,3 +1,4 @@
+import { InlineNotice } from '../../components/inline-notice';
 import { useEffect, useState } from "react";
 import { Clipboard, Copy, Send, ShieldCheck, Trash2 } from "lucide-react";
 import { z } from "zod";
@@ -75,6 +76,7 @@ export function ClipboardCard({
     if (parsed.success) {
       setState(parsed.data);
       notify({
+        channel: 'toast',
         category: "clipboard",
         tone: enabled ? "success" : "info",
         title: enabled ? "Shared clipboard enabled." : "Shared clipboard disabled.",
@@ -103,8 +105,13 @@ export function ClipboardCard({
       .sendClipboard(adapter, endpoint, peer, text.trim() || undefined)
       .catch(() => ({ ok: false, error: "Unable to send clipboard." }));
     if (res.ok) {
-      setText("");
-      notify({ category: "clipboard", tone: "success", title: "Clipboard snippet sent." });
+      setText('');
+      notify({
+        channel: 'toast',
+        category: 'clipboard',
+        tone: 'success',
+        title: 'Clipboard snippet sent.',
+      });
     } else {
       setMessage(res.error ?? "Unable to send clipboard snippet.");
     }
@@ -187,6 +194,7 @@ export function ClipboardCard({
                                   );
                                   setMessage("");
                                   notify({
+                                    channel: 'toast',
                                     category: "clipboard",
                                     tone: "info",
                                     title: `Revoked clipboard sharing for ${pairedDeviceName(peer, names)}.`,
@@ -218,6 +226,7 @@ export function ClipboardCard({
                                   );
                                   setMessage("");
                                   notify({
+                                    channel: 'toast',
                                     category: "clipboard",
                                     tone: "success",
                                     title: `Allowed clipboard sharing with ${pairedDeviceName(peer, names)}.`,
@@ -310,8 +319,13 @@ export function ClipboardCard({
                         .copyReceivedClipboard(state.latest!.text)
                         .then((ok) => {
                           if (ok) {
-                            setMessage("");
-                            notify({ category: "clipboard", tone: "success", title: "Copied received snippet to clipboard." });
+                            setMessage('');
+                            notify({
+                              channel: 'toast',
+                              category: 'clipboard',
+                              tone: 'success',
+                              title: 'Copied received snippet to clipboard.',
+                            });
                           } else {
                             setMessage("Unable to copy.");
                           }
@@ -341,11 +355,7 @@ export function ClipboardCard({
           )}
         </div>
       )}
-      {message && (
-        <p className="sharing-feedback" role="status">
-          {message}
-        </p>
-      )}
+      {message && <InlineNotice message={message} tone="error" />}
     </section>
   );
 }

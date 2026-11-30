@@ -13,12 +13,13 @@ Lanvory Desktop ships ad-hoc macOS builds for Apple Silicon and Intel. The MVP a
 
 ## Screen Sharing roadmap
 
-| Stage | Scope |
-| --- | --- |
-| Implemented in source | One sender and one viewer on macOS over LAN or a Wi-Fi P2P bridge, with source previews, per-session consent, and a stop action on either side. [Screen Sharing guide](docs/protocols/screen-sharing.md) |
-| Current focus | Validate LAN with WAN disconnected and Wi-Fi P2P without a shared router on two physical Macs. Measure time to first frame, frame rate, and latency. Test interruption, revocation, and stopping from either side. [Validation plan](docs/development/screen-sharing-plan.md#two-mac-acceptance) |
-| Next | Improve text clarity and motion. Evaluate a low-latency video codec with enforceable LAN and Wi-Fi P2P scope. |
-| Future | Evaluate optional system audio with separate consent, then extend capture and viewing to additional desktop platforms. |
+| Stage                 | Scope                                                                                                                                                                                                                                                                                                                                                          |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implemented in source | One sender and one viewer on macOS over LAN or a Wi-Fi P2P bridge, with source previews, per-session consent, and a stop action on either side. [Screen Sharing guide](docs/protocols/screen-sharing.md)                                                                                                                                                       |
+| Current focus         | Verify Screen Sharing quality and reliability on two physical Macs over offline LAN and router-free Wi-Fi P2P. Measure text clarity, time to first frame, frame pacing, and the delay during clicks and scrolling. Test interruption, revocation, and stopping from either side. [Validation plan](docs/development/screen-sharing-plan.md#two-mac-acceptance) |
+| Next                  | Improve text clarity and motion. Evaluate a low-latency video codec with enforceable LAN and Wi-Fi P2P scope.                                                                                                                                                                                                                                                  |
+| Next                  | Design optional mouse and keyboard control for paired Macs. Require separate approval, show when control is active, and let the sharer revoke it at any time.                                                                                                                                                                                                  |
+| Future                | Evaluate optional system audio with separate consent, then extend capture and viewing to additional desktop platforms.                                                                                                                                                                                                                                         |
 
 ## Acceptance scope
 

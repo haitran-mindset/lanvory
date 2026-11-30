@@ -1,3 +1,4 @@
+import { InlineNotice } from '../../components/inline-notice';
 import { Bluetooth, Check, Copy, Monitor, Pencil, Search, ShieldCheck, Trash2, Wifi } from 'lucide-react';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
@@ -65,6 +66,7 @@ export function TrustedPeers({ ownerId, externalRevision = 0, visible = true, ro
     setEditingName(undefined);
     setMessage('');
     notify({
+      channel: 'toast',
       category: 'pairing',
       tone: 'success',
       title: 'Device name saved.',
@@ -95,7 +97,12 @@ export function TrustedPeers({ ownerId, externalRevision = 0, visible = true, ro
       if (saved) {
         setPendingRevoke(undefined);
         setRevision((current) => current + 1);
-        notify({ category: 'pairing', tone: 'success', title: success });
+        notify({
+          channel: 'toast',
+          category: 'pairing',
+          tone: 'success',
+          title: success,
+        });
       } else {
         setMessage(failure);
       }
@@ -250,7 +257,7 @@ export function TrustedPeers({ ownerId, externalRevision = 0, visible = true, ro
           })}
         </ul>
       )}
-      {message && <p role="status">{message}</p>}
+      {message && <InlineNotice message={message} tone="error" />}
     </section>
   );
 }

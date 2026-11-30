@@ -1,3 +1,4 @@
+import { InlineNotice } from '../../components/inline-notice';
 import { ChevronDown, RefreshCw, ShieldCheck } from 'lucide-react';
 import { useState } from 'react';
 import { z } from 'zod';
@@ -40,9 +41,20 @@ export function PermissionActivity({ ownerId }: { ownerId?: string }) {
             <span>Refresh activity</span>
           </button>
         </div>
-        {loading && <p role="status" className="settings-status">Reading permission activity…</p>}
-        {events === null && <p role="status" className="settings-status is-error">Unable to read permission activity.</p>}
-        {events?.length === 0 && <p className="settings-empty-notice">No permission changes recorded yet.</p>}
+        {loading && (
+          <InlineNotice message="Reading permission activity…" tone="info" />
+        )}
+        {events === null && (
+          <InlineNotice
+            message="Unable to read permission activity."
+            tone="error"
+          />
+        )}
+        {events?.length === 0 && (
+          <p className="settings-empty-notice">
+            No permission changes recorded yet.
+          </p>
+        )}
         {!!events?.length && (
           <ul className="permission-events">
             {events.map((entry, index) => (

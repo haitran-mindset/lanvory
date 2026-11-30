@@ -1,3 +1,4 @@
+import { InlineNotice } from '../../components/inline-notice';
 import { useEffect, useState } from 'react';
 import { SelectField, accessDurations } from '../../components/ui/select';
 import { z } from 'zod';
@@ -47,6 +48,7 @@ export function InboxAccess({ ownerId }: { ownerId?: string }) {
       setMessage('');
       setEditing(undefined);
       notify({
+        channel: 'toast',
         category: 'sharing',
         tone: allowed ? 'success' : 'info',
         title: allowed ? `${device} can now request to send files.` : `File requests from ${device} are blocked.`,
@@ -67,8 +69,17 @@ export function InboxAccess({ ownerId }: { ownerId?: string }) {
     <section id="file-request-access" className="operation-card inbox-permissions" tabIndex={-1} aria-labelledby="inbox-access-heading">
       <PanelHeading icon={ShieldCheck} id="inbox-access-heading" title="File request permissions" description="Choose who can request to send files. Approve individual requests in Incoming." />
       {access === undefined && <p>Loading paired devices and permissions…</p>}
-      {access === null && <p role="status">Unable to load file request permissions.</p>}
-      {access?.peers.length === 0 && <p className="panel-empty">Pair a device before allowing file requests.</p>}
+      {access === null && (
+        <InlineNotice
+          message="Unable to load file request permissions."
+          tone="error"
+        />
+      )}
+      {access?.peers.length === 0 && (
+        <p className="panel-empty">
+          Pair a device before allowing file requests.
+        </p>
+      )}
       {!!access?.peers.length && (
         <div className="inbox-permissions-toolbar">
           <span className="inbox-permissions-count">
@@ -141,7 +152,7 @@ export function InboxAccess({ ownerId }: { ownerId?: string }) {
           );
         })}
       </ul>}
-      {message && <p role="status">{message}</p>}
+      {message && <InlineNotice message={message} tone="error" />}
     </section>
   );
 }

@@ -45,6 +45,9 @@
   border-radius: 5px;
   background: var(--inset);
 }
+.screen-sharing-page > .screen-preview-panel:has(.screen-viewer) {
+  max-width: none;
+}
 .screen-preview-panel .screen-stop-action {
   display: inline-flex;
   align-items: center;

@@ -1,6 +1,20 @@
+import { InlineNotice } from '../../components/inline-notice';
 import { NearbyConnectionLabel } from './nearby-connection-label';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { AlertCircle, Bluetooth, CheckCircle2, ChevronRight, HelpCircle, Info, Laptop, Link2, Monitor, Radio, Radar, RefreshCw, ShieldCheck, Wifi } from 'lucide-react';
+import {
+  Bluetooth,
+  CheckCircle2,
+  ChevronRight,
+  HelpCircle,
+  Laptop,
+  Link2,
+  Monitor,
+  Radio,
+  Radar,
+  RefreshCw,
+  ShieldCheck,
+  Wifi,
+} from 'lucide-react';
 import { z } from 'zod';
 import discoveryLanArt from '../../assets/discovery-lan.jpg';
 import discoveryBleArt from '../../assets/discovery-ble.jpg';
@@ -8,7 +22,13 @@ import type { PeerRoute } from '../sharing/sharing';
 
 const scanSchema = z.object({
   interfaces: z.array(z.string()),
-  services: z.array(z.object({ name: z.string(), interface: z.string(), transport: z.enum(['tcp', 'udp']).optional() })),
+  services: z.array(
+    z.object({
+      name: z.string(),
+      interface: z.string(),
+      transport: z.enum(['tcp', 'udp']).optional(),
+    }),
+  ),
   truncated: z.boolean(),
   unavailable: z.boolean().optional(),
 });
@@ -19,7 +39,9 @@ const resolutionSchema = z.object({
   name: z.string(),
   interface: z.string(),
   transport: z.literal('tcp'),
-  endpoints: z.array(z.string().regex(/^(?:[0-9]{1,3}\.){3}[0-9]{1,3}:[0-9]{1,5}$/)),
+  endpoints: z.array(
+    z.string().regex(/^(?:[0-9]{1,3}\.){3}[0-9]{1,3}:[0-9]{1,5}$/),
+  ),
 });
 
 export type PairingTarget = { name: string; endpoints: string[] };
@@ -56,28 +78,50 @@ type BleFeedback = { tone: 'success' | 'info' | 'error'; text: string } | null;
 
 const lanListenerSchema = z.discriminatedUnion('state', [
   z.object({ state: z.literal('stopped'), adapter: z.string() }),
-  z.object({ state: z.literal('listening'), adapter: z.string(), endpoint: z.string(), pairing: z.boolean() }),
+  z.object({
+    state: z.literal('listening'),
+    adapter: z.string(),
+    endpoint: z.string(),
+    pairing: z.boolean(),
+  }),
 ]);
 type LanListener = z.infer<typeof lanListenerSchema>;
 
-const lanInterfacesSchema = z.array(z.object({
-  name: z.string(),
-  approved: z.boolean(),
-  eligible: z.boolean(),
-  addresses: z.array(z.string()),
-}));
+const lanInterfacesSchema = z.array(
+  z.object({
+    name: z.string(),
+    approved: z.boolean(),
+    eligible: z.boolean(),
+    addresses: z.array(z.string()),
+  }),
+);
 
 function btStateLabel(state: string) {
   switch (state) {
-    case 'poweredOn': return 'Ready';
-    case 'poweredOff': return 'Off';
-    case 'unauthorized': return 'Permission needed';
-    case 'unsupported': return 'macOS only';
-    default: return 'Checking…';
+    case 'poweredOn':
+      return 'Ready';
+    case 'poweredOff':
+      return 'Off';
+    case 'unauthorized':
+      return 'Permission needed';
+    case 'unsupported':
+      return 'macOS only';
+    default:
+      return 'Checking…';
   }
 }
 
-export function NearbyServices({ ready, scanRevision, trustRevision, searchQuery = '', onCount, onNetwork, onPair, onManualPair, onVerified }: {
+export function NearbyServices({
+  ready,
+  scanRevision,
+  trustRevision,
+  searchQuery = '',
+  onCount,
+  onNetwork,
+  onPair,
+  onManualPair,
+  onVerified,
+}: {
   ready: boolean;
   scanRevision: number;
   trustRevision: number;
@@ -96,7 +140,9 @@ export function NearbyServices({ ready, scanRevision, trustRevision, searchQuery
 
   const [bleStatus, setBleStatus] = useState<BleStatus | null>(null);
   const [blePeers, setBlePeers] = useState<BlePeer[]>([]);
-  const [bleAction, setBleAction] = useState<'visibility' | 'scan' | 'connect' | null>(null);
+  const [bleAction, setBleAction] = useState<
+    'visibility' | 'scan' | 'connect' | null
+  >(null);
   const bleBusy = bleAction !== null;
   const [bleFeedback, setBleFeedback] = useState<BleFeedback>(null);
 
@@ -109,10 +155,13 @@ export function NearbyServices({ ready, scanRevision, trustRevision, searchQuery
 
   useEffect(() => {
     if (!ready) return;
-    void window.lanvory.listenerStatus().then((raw) => {
-      const parsed = lanListenerSchema.safeParse(raw);
-      if (parsed.success) setLanListener(parsed.data);
-    }).catch(() => {});
+    void window.lanvory
+      .listenerStatus()
+      .then((raw) => {
+        const parsed = lanListenerSchema.safeParse(raw);
+        if (parsed.success) setLanListener(parsed.data);
+      })
+      .catch(() => {});
   }, [ready]);
 
   async function toggleLanListener() {
@@ -120,7 +169,11 @@ export function NearbyServices({ ready, scanRevision, trustRevision, searchQuery
     setLanError('');
     try {
       if (lanListener?.state === 'listening') {
-        const res = lanListenerSchema.safeParse(await window.lanvory.setListener('stop', lanListener.adapter).catch(() => null));
+        const res = lanListenerSchema.safeParse(
+          await window.lanvory
+            .setListener('stop', lanListener.adapter)
+            .catch(() => null),
+        );
         if (res.success) {
           setLanListener(res.data);
         } else {
@@ -141,12 +194,16 @@ export function NearbyServices({ ready, scanRevision, trustRevision, searchQuery
       let chosenAdapter = '';
       let chosenAddress = '';
       for (const nic of candidates) {
-        const ipv4 = nic.addresses.map((cidr) => cidr.split('/')[0]).find((addr) => z.ipv4().safeParse(addr).success);
+        const ipv4 = nic.addresses
+          .map((cidr) => cidr.split('/')[0])
+          .find((addr) => z.ipv4().safeParse(addr).success);
         if (ipv4) {
           chosenAdapter = nic.name;
           chosenAddress = ipv4;
           if (!nic.approved) {
-            const approved = await window.lanvory.setInterfaceApproval(nic.name, true).catch(() => false);
+            const approved = await window.lanvory
+              .setInterfaceApproval(nic.name, true)
+              .catch(() => false);
             if (!approved) {
               setLanError(`Could not approve ${nic.name}.`);
               return;
@@ -163,14 +220,28 @@ export function NearbyServices({ ready, scanRevision, trustRevision, searchQuery
       let port = 0;
       let pairing = true;
       try {
-        const saved = JSON.parse(localStorage.getItem('lanvory.connection-settings') ?? '{}');
-        if (typeof saved?.port === 'number' && saved.port >= 0 && saved.port <= 65535) port = saved.port;
+        const saved = JSON.parse(
+          localStorage.getItem('lanvory.connection-settings') ?? '{}',
+        );
+        if (
+          typeof saved?.port === 'number' &&
+          saved.port >= 0 &&
+          saved.port <= 65535
+        )
+          port = saved.port;
         if (typeof saved?.pairing === 'boolean') pairing = saved.pairing;
       } catch {
         // Use defaults
       }
       const res = lanListenerSchema.safeParse(
-        await window.lanvory.setListener('start', chosenAdapter, `${chosenAddress}:${port}`, pairing).catch(() => null),
+        await window.lanvory
+          .setListener(
+            'start',
+            chosenAdapter,
+            `${chosenAddress}:${port}`,
+            pairing,
+          )
+          .catch(() => null),
       );
       if (res.success) {
         setLanListener(res.data);
@@ -187,13 +258,16 @@ export function NearbyServices({ ready, scanRevision, trustRevision, searchQuery
 
   useEffect(() => {
     if (!ready) return;
-    void window.lanvory.nearbyStatus().then((raw) => {
-      const parsed = bleScanResultSchema.safeParse(raw);
-      if (parsed.success) {
-        setBleStatus(parsed.data.status);
-        setBlePeers(parsed.data.peers ?? []);
-      }
-    }).catch(() => {});
+    void window.lanvory
+      .nearbyStatus()
+      .then((raw) => {
+        const parsed = bleScanResultSchema.safeParse(raw);
+        if (parsed.success) {
+          setBleStatus(parsed.data.status);
+          setBlePeers(parsed.data.peers ?? []);
+        }
+      })
+      .catch(() => {});
   }, [ready]);
 
   async function toggleAdvertise() {
@@ -201,11 +275,18 @@ export function NearbyServices({ ready, scanRevision, trustRevision, searchQuery
     setBleAction('visibility');
     setBleFeedback(null);
     try {
-      const raw = await window.lanvory.nearbyAdvertise(!bleStatus.advertising).catch(() => null);
+      const raw = await window.lanvory
+        .nearbyAdvertise(!bleStatus.advertising)
+        .catch(() => null);
       const parsed = bleStatusSchema.safeParse(raw);
       if (parsed.success) {
         setBleStatus(parsed.data);
-      } else if (raw && typeof raw === 'object' && 'error' in raw && typeof raw.error === 'string') {
+      } else if (
+        raw &&
+        typeof raw === 'object' &&
+        'error' in raw &&
+        typeof raw.error === 'string'
+      ) {
         setBleFeedback({ tone: 'error', text: raw.error });
       }
     } finally {
@@ -229,7 +310,12 @@ export function NearbyServices({ ready, scanRevision, trustRevision, searchQuery
             text: 'No devices found nearby. Turn on “Discoverable” on the other device and scan again.',
           });
         }
-      } else if (raw && typeof raw === 'object' && 'error' in raw && typeof raw.error === 'string') {
+      } else if (
+        raw &&
+        typeof raw === 'object' &&
+        'error' in raw &&
+        typeof raw.error === 'string'
+      ) {
         setBleFeedback({ tone: 'error', text: raw.error });
       }
     } finally {
@@ -241,31 +327,50 @@ export function NearbyServices({ ready, scanRevision, trustRevision, searchQuery
     setBleAction('connect');
     setBleFeedback(null);
     try {
-      const raw = await window.lanvory.nearbyConnect(peer.serviceName).catch(() => null);
-      const parsed = z.object({
-        endpoint: z.string(),
-        serviceName: z.string(),
-        fingerprint: z.string().optional(),
-        trusted: z.boolean().optional(),
-      }).safeParse(raw);
+      const raw = await window.lanvory
+        .nearbyConnect(peer.serviceName)
+        .catch(() => null);
+      const parsed = z
+        .object({
+          endpoint: z.string(),
+          serviceName: z.string(),
+          fingerprint: z.string().optional(),
+          trusted: z.boolean().optional(),
+        })
+        .safeParse(raw);
       if (parsed.success && parsed.data.endpoint) {
         const { endpoint, fingerprint, trusted } = parsed.data;
         if (fingerprint && trusted) {
-          onVerified({ fingerprint, adapter: 'p2p', endpoint, label: peer.name });
+          onVerified({
+            fingerprint,
+            adapter: 'p2p',
+            endpoint,
+            label: peer.name,
+          });
           setBleFeedback({
             tone: 'success',
             text: `Direct connection ready for ${peer.name}.`,
           });
         } else if (fingerprint) {
-          const pairRes = await window.lanvory.nearbyPair(endpoint, fingerprint).catch(() => ({ ok: false, error: 'Pairing failed.' }));
+          const pairRes = await window.lanvory
+            .nearbyPair(endpoint, fingerprint)
+            .catch(() => ({ ok: false, error: 'Pairing failed.' }));
           if (pairRes.ok) {
-            onVerified({ fingerprint, adapter: 'p2p', endpoint, label: peer.name });
+            onVerified({
+              fingerprint,
+              adapter: 'p2p',
+              endpoint,
+              label: peer.name,
+            });
             setBleFeedback({
               tone: 'success',
               text: `Paired with ${peer.name} over Wi-Fi P2P.`,
             });
           } else {
-            setBleFeedback({ tone: 'error', text: pairRes.error || 'Unable to start pairing over Wi-Fi P2P.' });
+            setBleFeedback({
+              tone: 'error',
+              text: pairRes.error || 'Unable to start pairing over Wi-Fi P2P.',
+            });
           }
         } else {
           onPair({ name: peer.name, endpoints: [endpoint] });
@@ -274,7 +379,12 @@ export function NearbyServices({ ready, scanRevision, trustRevision, searchQuery
             text: `The Wi-Fi P2P link to ${peer.name} is ready. Waiting for device verification.`,
           });
         }
-      } else if (raw && typeof raw === 'object' && 'error' in raw && typeof raw.error === 'string') {
+      } else if (
+        raw &&
+        typeof raw === 'object' &&
+        'error' in raw &&
+        typeof raw.error === 'string'
+      ) {
         setBleFeedback({ tone: 'error', text: raw.error });
       }
     } finally {
@@ -282,29 +392,46 @@ export function NearbyServices({ ready, scanRevision, trustRevision, searchQuery
     }
   }
 
-  useLayoutEffect(() => () => {
-    requestGeneration.current += 1;
-    onCount(undefined);
-  }, [onCount]);
+  useLayoutEffect(
+    () => () => {
+      requestGeneration.current += 1;
+      onCount(undefined);
+    },
+    [onCount],
+  );
 
   async function selectPeer(adapter: string, name: string) {
     const generation = requestGeneration.current;
     setResolving(true);
     setResolutionError('');
-    const response = await window.lanvory.resolveDiscovery(adapter, name).catch(() => null);
+    const response = await window.lanvory
+      .resolveDiscovery(adapter, name)
+      .catch(() => null);
     if (generation !== requestGeneration.current) return;
     const result = resolutionSchema.safeParse(response);
-    if (!result.success || result.data.interface !== adapter || result.data.name !== name || !result.data.endpoints.length) {
+    if (
+      !result.success ||
+      result.data.interface !== adapter ||
+      result.data.name !== name ||
+      !result.data.endpoints.length
+    ) {
       setResolving(false);
-      setResolutionError('No eligible address found for this service. Scan again or enter an endpoint manually.');
+      setResolutionError(
+        'No eligible address found for this service. Scan again or enter an endpoint manually.',
+      );
       return;
     }
     for (const endpoint of result.data.endpoints.slice(0, 3)) {
-      const fingerprint = await window.lanvory.matchTrustedPeer(adapter, endpoint).catch(() => null);
+      const fingerprint = await window.lanvory
+        .matchTrustedPeer(adapter, endpoint)
+        .catch(() => null);
       if (generation !== requestGeneration.current) return;
       if (fingerprint) {
         onVerified({ fingerprint, adapter, endpoint });
-        setMatched((previous) => ({ ...previous, [JSON.stringify([adapter, name])]: trustRevision }));
+        setMatched((previous) => ({
+          ...previous,
+          [JSON.stringify([adapter, name])]: trustRevision,
+        }));
         setResolving(false);
         return;
       }
@@ -318,15 +445,26 @@ export function NearbyServices({ ready, scanRevision, trustRevision, searchQuery
     discovered: Array<{ interface: string; name: string; transport?: string }>,
     generation: number,
   ) {
-    const tcpServices = discovered.filter((service) => service.transport !== 'udp');
+    const tcpServices = discovered.filter(
+      (service) => service.transport !== 'udp',
+    );
     for (const service of tcpServices) {
       if (generation !== requestGeneration.current) return;
-      const response = await window.lanvory.resolveDiscovery(service.interface, service.name).catch(() => null);
+      const response = await window.lanvory
+        .resolveDiscovery(service.interface, service.name)
+        .catch(() => null);
       if (generation !== requestGeneration.current) return;
       const result = resolutionSchema.safeParse(response);
-      if (!result.success || result.data.interface !== service.interface || result.data.name !== service.name) continue;
+      if (
+        !result.success ||
+        result.data.interface !== service.interface ||
+        result.data.name !== service.name
+      )
+        continue;
       for (const endpoint of result.data.endpoints.slice(0, 3)) {
-        const fingerprint = await window.lanvory.matchTrustedPeer(service.interface, endpoint).catch(() => null);
+        const fingerprint = await window.lanvory
+          .matchTrustedPeer(service.interface, endpoint)
+          .catch(() => null);
         if (generation !== requestGeneration.current) return;
         if (fingerprint) {
           onVerified({ fingerprint, adapter: service.interface, endpoint });
@@ -354,10 +492,19 @@ export function NearbyServices({ ready, scanRevision, trustRevision, searchQuery
     if (generation !== requestGeneration.current) return;
     const parsed = scanSchema.safeParse(response);
     setScan(parsed.success ? parsed.data : null);
-    onCount(parsed.success && !parsed.data.unavailable ? parsed.data.services.filter((service) => service.transport !== 'udp').length : undefined);
+    onCount(
+      parsed.success && !parsed.data.unavailable
+        ? parsed.data.services.filter((service) => service.transport !== 'udp')
+            .length
+        : undefined,
+    );
     scanInFlight.current = false;
     setScanning(false);
-    if (parsed.success && !parsed.data.unavailable && parsed.data.services.length > 0) {
+    if (
+      parsed.success &&
+      !parsed.data.unavailable &&
+      parsed.data.services.length > 0
+    ) {
       void refreshPairedRoutes(parsed.data.services, generation);
     }
   }
@@ -369,24 +516,47 @@ export function NearbyServices({ ready, scanRevision, trustRevision, searchQuery
     void discover();
   }, [ready, scanRevision]);
 
-  const allDevices = scan?.services.filter((service) => service.transport !== 'udp') ?? [];
+  const allDevices =
+    scan?.services.filter((service) => service.transport !== 'udp') ?? [];
   const query = searchQuery.trim().toLocaleLowerCase();
   const devices = query
-    ? allDevices.filter((service) => service.name.toLocaleLowerCase().includes(query) || service.interface.toLocaleLowerCase().includes(query))
+    ? allDevices.filter(
+        (service) =>
+          service.name.toLocaleLowerCase().includes(query) ||
+          service.interface.toLocaleLowerCase().includes(query),
+      )
     : allDevices;
-  const heading = allDevices.length === 0 ? 'Device discovery'
-    : allDevices.length === 1 ? '1 device found' : `${allDevices.length} devices found`;
+  const heading =
+    allDevices.length === 0
+      ? 'Device discovery'
+      : allDevices.length === 1
+        ? '1 device found'
+        : `${allDevices.length} devices found`;
   const needsNetwork = scan?.interfaces.length === 0;
-  const showManualPair = ready && !needsNetwork && !scanning && !resolving &&
-    (scan === null || (scan !== undefined && allDevices.length === 0) || Boolean(resolutionError));
+  const showManualPair =
+    ready &&
+    !needsNetwork &&
+    !scanning &&
+    !resolving &&
+    (scan === null ||
+      (scan !== undefined && allDevices.length === 0) ||
+      Boolean(resolutionError));
 
   const filteredBlePeers = query
-    ? blePeers.filter((p) => p.name.toLowerCase().includes(query) || p.serviceName.toLowerCase().includes(query))
+    ? blePeers.filter(
+        (p) =>
+          p.name.toLowerCase().includes(query) ||
+          p.serviceName.toLowerCase().includes(query),
+      )
     : blePeers;
   const btReady = bleStatus?.bluetoothState === 'poweredOn';
 
   return (
-    <section className="nearby directory-discovery device-discovery-panel" aria-labelledby="nearby-title" aria-busy={scanning || bleBusy}>
+    <section
+      className="nearby directory-discovery device-discovery-panel"
+      aria-labelledby="nearby-title"
+      aria-busy={scanning || bleBusy}
+    >
       <div className="nearby-heading">
         <div className="device-discovery-heading">
           <span className="device-discovery-emblem">
@@ -394,7 +564,9 @@ export function NearbyServices({ ready, scanRevision, trustRevision, searchQuery
           </span>
           <div>
             <div className="panel-heading-title-row">
-              <h3 id="nearby-title" tabIndex={-1}>Device Discovery</h3>
+              <h3 id="nearby-title" tabIndex={-1}>
+                Device Discovery
+              </h3>
               {scanMode === 'lan' && allDevices.length > 0 && (
                 <span className="tag">{allDevices.length}</span>
               )}
@@ -402,12 +574,18 @@ export function NearbyServices({ ready, scanRevision, trustRevision, searchQuery
                 <span className="tag">{blePeers.length}</span>
               )}
             </div>
-            <p>Choose a discovery method to find and connect to nearby devices.</p>
+            <p>
+              Choose a discovery method to find and connect to nearby devices.
+            </p>
           </div>
         </div>
       </div>
 
-      <div className="discovery-method-stack" role="radiogroup" aria-label="Discovery method">
+      <div
+        className="discovery-method-stack"
+        role="radiogroup"
+        aria-label="Discovery method"
+      >
         <button
           type="button"
           role="radio"
@@ -481,6 +659,7 @@ export function NearbyServices({ ready, scanRevision, trustRevision, searchQuery
             <button
               type="button"
               role="switch"
+              aria-label="Local network visibility"
               aria-checked={lanListener?.state === 'listening'}
               className={`ble-switch-btn ${lanListener?.state === 'listening' ? 'is-on' : ''}`}
               disabled={!ready || lanBusy}
@@ -489,15 +668,17 @@ export function NearbyServices({ ready, scanRevision, trustRevision, searchQuery
               <span className="ble-switch-track" aria-hidden="true">
                 <span className="ble-switch-thumb" />
               </span>
-              <span>{lanListener?.state === 'listening' ? 'LAN On' : 'Turn on LAN'}</span>
+              <span>
+                {lanListener?.state === 'listening'
+                  ? 'LAN enabled'
+                  : 'Turn on LAN'}
+              </span>
+              <span className="device-visibility-state" aria-hidden="true">
+                {lanListener?.state === 'listening' ? 'On' : 'Off'}
+              </span>
             </button>
           </div>
-          {lanError && (
-            <div className="sync-feedback-banner device-discovery-feedback is-error" role="status" style={{ marginTop: 8 }}>
-              <AlertCircle size={15} aria-hidden="true" />
-              <span>{lanError}</span>
-            </div>
-          )}
+          {lanError && <InlineNotice message={lanError} tone="error" />}
         </>
       )}
 
@@ -507,7 +688,9 @@ export function NearbyServices({ ready, scanRevision, trustRevision, searchQuery
             <Radio size={17} aria-hidden="true" />
             <div>
               <strong>Device visibility</strong>
-              <small>Control whether this device can be discovered by nearby devices.</small>
+              <small>
+                Control whether this device can be discovered by nearby devices.
+              </small>
             </div>
           </div>
           <button
@@ -522,22 +705,38 @@ export function NearbyServices({ ready, scanRevision, trustRevision, searchQuery
               <span className="ble-switch-thumb" />
             </span>
             <span>Discoverable</span>
+            <span className="device-visibility-state" aria-hidden="true">
+              {bleStatus.advertising ? 'On' : 'Off'}
+            </span>
           </button>
         </div>
       )}
 
       <div className="discovery-footer-actions">
         {scanMode === 'lan' ? (
-          !needsNetwork && !scan?.unavailable && (
-            <button type="button" className="primary discovery-scan-full-btn" disabled={!ready || scanning || resolving} onClick={() => void discover()}>
+          !needsNetwork &&
+          !scan?.unavailable && (
+            <button
+              type="button"
+              className="primary discovery-scan-full-btn"
+              disabled={!ready || scanning || resolving}
+              onClick={() => void discover()}
+            >
               <RefreshCw size={15} aria-hidden="true" />
               <span>{scanning ? 'Scanning…' : 'Scan for Devices'}</span>
             </button>
           )
         ) : (
-          <button type="button" className="primary discovery-scan-full-btn" disabled={!ready || bleBusy || !bleStatus?.available} onClick={() => void runBleScan()}>
+          <button
+            type="button"
+            className="primary discovery-scan-full-btn"
+            disabled={!ready || bleBusy || !bleStatus?.available}
+            onClick={() => void runBleScan()}
+          >
             <RefreshCw size={15} aria-hidden="true" />
-            <span>{bleAction === 'scan' ? 'Scanning…' : 'Scan for Devices'}</span>
+            <span>
+              {bleAction === 'scan' ? 'Scanning…' : 'Scan for Devices'}
+            </span>
           </button>
         )}
       </div>
@@ -545,23 +744,30 @@ export function NearbyServices({ ready, scanRevision, trustRevision, searchQuery
       {scanMode === 'ble' ? (
         <div className="device-discovery-body">
           {bleStatus && !bleStatus.available && (
-            <p className="directory-empty">{bleStatus.error || 'Bluetooth discovery is unavailable on this platform.'}</p>
+            <p className="directory-empty">
+              {bleStatus.error ||
+                'Bluetooth discovery is unavailable on this platform.'}
+            </p>
           )}
 
           {bleFeedback && (
-            <div className={`sync-feedback-banner device-discovery-feedback is-${bleFeedback.tone}`} role="status">
-              {bleFeedback.tone === 'success' ? <CheckCircle2 size={15} aria-hidden="true" /> : bleFeedback.tone === 'error' ? <AlertCircle size={15} aria-hidden="true" /> : <Info size={15} aria-hidden="true" />}
-              <span>{bleFeedback.text}</span>
-            </div>
+            <InlineNotice message={bleFeedback.text} tone={bleFeedback.tone} />
           )}
 
           {filteredBlePeers.length > 0 ? (
-            <ul className="nearby-devices device-discovery-results" aria-label="Nearby Bluetooth devices">
+            <ul
+              className="nearby-devices device-discovery-results"
+              aria-label="Nearby Bluetooth devices"
+            >
               {filteredBlePeers.map((peer) => (
                 <li key={peer.id}>
-                  <span className="device-discovery-peer-icon"><Laptop size={19} aria-hidden="true" /></span>
+                  <span className="device-discovery-peer-icon">
+                    <Laptop size={19} aria-hidden="true" />
+                  </span>
                   <div className="device-discovery-peer-copy">
-                    <strong className="service-name" title={peer.name}>{peer.name}</strong>
+                    <strong className="service-name" title={peer.name}>
+                      {peer.name}
+                    </strong>
                     <NearbyConnectionLabel peer={peer} />
                   </div>
                   <button
@@ -578,112 +784,210 @@ export function NearbyServices({ ready, scanRevision, trustRevision, searchQuery
           ) : (
             !bleFeedback && (
               <p className="directory-empty">
-                <Bluetooth size={18} aria-hidden="true" /> Click Scan Bluetooth to find nearby devices without a shared network.
+                <Bluetooth size={18} aria-hidden="true" /> Click Scan Bluetooth
+                to find nearby devices without a shared network.
               </p>
             )
           )}
         </div>
       ) : (
         <>
-      <div role="status">
-        {scan === undefined && !scanning && <p className="directory-empty"><Radar size={18} aria-hidden="true" /> Click Scan LAN to find devices on your local network (Ethernet or Wi-Fi).</p>}
-        {scan === null && <p>Discovery failed. Check the daemon and try again.</p>}
-        {scan?.unavailable && !needsNetwork && <p className="directory-empty">Automatic discovery isn’t available here. You can pair using the other device’s address.</p>}
-        {scan && !scan.unavailable && !needsNetwork && allDevices.length > 0 && devices.length === 0 && (
-          <p className="directory-empty">No nearby devices match “{searchQuery.trim()}”.</p>
-        )}
-        {scan && !scan.unavailable && !needsNetwork && allDevices.length === 0 && (
-          <div className="discovery-empty-guide">
-            <div className="discovery-empty-hero">
-              <div className="discovery-radar-graphic">
-                <div className="radar-ring ring-3" />
-                <div className="radar-ring ring-2" />
-                <div className="radar-ring ring-1" />
-                <div className="radar-icon-center">
-                  <Radar size={28} className={scanning ? 'radar-sweep' : ''} aria-hidden="true" />
-                </div>
-              </div>
-              <h4 className="discovery-empty-title">
-                {scanning ? 'Searching for nearby devices…' : 'No devices found nearby'}
-              </h4>
-              <p className="discovery-empty-desc">
-                {scanning
-                  ? 'Listening for local Bonjour and mDNS announcements on your network.'
-                  : 'Make sure Lanvory is open on your other computer connected to the same Wi‑Fi.'}
-              </p>
-            </div>
-
-            <details className="discovery-troubleshoot-details">
-              <summary>
-                <HelpCircle size={14} aria-hidden="true" />
-                <span>Troubleshooting checklist & network requirements</span>
-                <ChevronRight size={14} aria-hidden="true" className="discovery-troubleshoot-chevron" />
-              </summary>
-              <div className="discovery-troubleshoot-body">
-                <p>Lanvory uses local multicast DNS (mDNS) over UDP port 5353.</p>
-                <ul>
-                  <li>Confirm that local network traffic (UDP port 5353) is not blocked by a local firewall.</li>
-                  <li>Guest Wi‑Fi networks often enable client isolation, preventing devices from seeing each other.</li>
-                  <li>If automatic discovery is unavailable on this network, you can still pair directly using <strong>Pair by address</strong> below.</li>
-                </ul>
-              </div>
-            </details>
-          </div>
-        )}
-        {resolving && <p>Resolving the selected service…</p>}
-        {resolutionError && <p>{resolutionError}</p>}
-        {scan?.truncated && <p>The scan reached its result limit.</p>}
-      </div>
-      {showManualPair && (
-        <button type="button" className="directory-manual" onClick={onManualPair}>
-          <span className="directory-manual-leading">
-            <span className="directory-manual-icon" aria-hidden="true">
-              <Link2 size={15} />
-            </span>
-            <span className="directory-manual-copy">
-              <strong>Pair by address</strong>
-              <small>Connect manually using IP or hostname</small>
-            </span>
-          </span>
-          <ChevronRight size={16} className="directory-manual-arrow" aria-hidden="true" />
-        </button>
-      )}
-      {needsNetwork && (
-        <div className="discovery-setup">
-          <span className="panel-icon discovery-setup-icon"><Wifi size={24} aria-hidden="true" /></span>
           <div role="status">
-            <h4>Set up your local network</h4>
-            <p>Choose the Wi‑Fi or Ethernet connection Lanvory can use to connect to nearby devices.</p>
-          </div>
-          <button type="button" className="primary" onClick={onNetwork}>
-            Set up local network <ChevronRight size={16} aria-hidden="true" />
-          </button>
-        </div>
-      )}
-      {devices.length > 0 && (
-        <ul className="nearby-devices lan-discovery-list" aria-label="Nearby LAN devices">
-          {devices.map((service) => {
-            const paired = matched[JSON.stringify([service.interface, service.name])] === trustRevision;
-            const discoveryCode = /^Lanvory ([a-f0-9]{16})$/.exec(service.name)?.[1];
-            return (
-              <li key={JSON.stringify([service.interface, service.name, service.transport])}>
-                <Monitor className="lan-discovery-icon" size={19} aria-hidden="true" />
-                <div className="lan-discovery-device">
-                  <strong className="service-name">{discoveryCode ? 'LANVORY' : service.name}</strong>
-                  {discoveryCode && <code aria-label={`Discovery code ${discoveryCode}`}>{discoveryCode}</code>}
+            {scan === undefined && !scanning && (
+              <p className="directory-empty">
+                <Radar size={18} aria-hidden="true" /> Click Scan LAN to find
+                devices on your local network (Ethernet or Wi-Fi).
+              </p>
+            )}
+            {scan === null && (
+              <InlineNotice
+                message="Discovery failed. Check the daemon and try again."
+                tone="error"
+              />
+            )}
+            {scan?.unavailable && !needsNetwork && (
+              <p className="directory-empty">
+                Automatic discovery isn’t available here. You can pair using the
+                other device’s address.
+              </p>
+            )}
+            {scan &&
+              !scan.unavailable &&
+              !needsNetwork &&
+              allDevices.length > 0 &&
+              devices.length === 0 && (
+                <p className="directory-empty">
+                  No nearby devices match “{searchQuery.trim()}”.
+                </p>
+              )}
+            {scan &&
+              !scan.unavailable &&
+              !needsNetwork &&
+              allDevices.length === 0 && (
+                <div className="discovery-empty-guide">
+                  <div className="discovery-empty-hero">
+                    <div className="discovery-radar-graphic">
+                      <div className="radar-ring ring-3" />
+                      <div className="radar-ring ring-2" />
+                      <div className="radar-ring ring-1" />
+                      <div className="radar-icon-center">
+                        <Radar
+                          size={28}
+                          className={scanning ? 'radar-sweep' : ''}
+                          aria-hidden="true"
+                        />
+                      </div>
+                    </div>
+                    <h4 className="discovery-empty-title">
+                      {scanning
+                        ? 'Searching for nearby devices…'
+                        : 'No devices found nearby'}
+                    </h4>
+                    <p className="discovery-empty-desc">
+                      {scanning
+                        ? 'Listening for local Bonjour and mDNS announcements on your network.'
+                        : 'Make sure Lanvory is open on your other computer connected to the same Wi‑Fi.'}
+                    </p>
+                  </div>
+
+                  <details className="discovery-troubleshoot-details">
+                    <summary>
+                      <HelpCircle size={14} aria-hidden="true" />
+                      <span>
+                        Troubleshooting checklist & network requirements
+                      </span>
+                      <ChevronRight
+                        size={14}
+                        aria-hidden="true"
+                        className="discovery-troubleshoot-chevron"
+                      />
+                    </summary>
+                    <div className="discovery-troubleshoot-body">
+                      <p>
+                        Lanvory uses local multicast DNS (mDNS) over UDP port
+                        5353.
+                      </p>
+                      <ul>
+                        <li>
+                          Confirm that local network traffic (UDP port 5353) is
+                          not blocked by a local firewall.
+                        </li>
+                        <li>
+                          Guest Wi‑Fi networks often enable client isolation,
+                          preventing devices from seeing each other.
+                        </li>
+                        <li>
+                          If automatic discovery is unavailable on this network,
+                          you can still pair directly using{' '}
+                          <strong>Pair by address</strong> below.
+                        </li>
+                      </ul>
+                    </div>
+                  </details>
                 </div>
-                {paired ? (
-                  <span className="lan-discovery-paired"><CheckCircle2 size={15} aria-hidden="true" /> Paired</span>
-                ) : (
-                  <button type="button" className="primary pair-device-action" disabled={!ready || resolving}
-                    aria-label={`Pair with ${service.name} on ${service.interface}`}
-                    onClick={() => void selectPeer(service.interface, service.name)}>Pair device <ChevronRight size={15} aria-hidden="true" /></button>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      )}
+              )}
+            {resolving && <p>Resolving the selected service…</p>}
+            {resolutionError && <p>{resolutionError}</p>}
+            {scan?.truncated && <p>The scan reached its result limit.</p>}
+          </div>
+          {showManualPair && (
+            <button
+              type="button"
+              className="directory-manual"
+              onClick={onManualPair}
+            >
+              <span className="directory-manual-leading">
+                <span className="directory-manual-icon" aria-hidden="true">
+                  <Link2 size={15} />
+                </span>
+                <span className="directory-manual-copy">
+                  <strong>Pair by address</strong>
+                  <small>Connect manually using IP or hostname</small>
+                </span>
+              </span>
+              <ChevronRight
+                size={16}
+                className="directory-manual-arrow"
+                aria-hidden="true"
+              />
+            </button>
+          )}
+          {needsNetwork && (
+            <div className="discovery-setup">
+              <span className="panel-icon discovery-setup-icon">
+                <Wifi size={24} aria-hidden="true" />
+              </span>
+              <div role="status">
+                <h4>Set up your local network</h4>
+                <p>
+                  Choose the Wi‑Fi or Ethernet connection Lanvory can use to
+                  connect to nearby devices.
+                </p>
+              </div>
+              <button type="button" className="primary" onClick={onNetwork}>
+                Set up local network{' '}
+                <ChevronRight size={16} aria-hidden="true" />
+              </button>
+            </div>
+          )}
+          {devices.length > 0 && (
+            <ul
+              className="nearby-devices lan-discovery-list"
+              aria-label="Nearby LAN devices"
+            >
+              {devices.map((service) => {
+                const paired =
+                  matched[JSON.stringify([service.interface, service.name])] ===
+                  trustRevision;
+                const discoveryCode = /^Lanvory ([a-f0-9]{16})$/.exec(
+                  service.name,
+                )?.[1];
+                return (
+                  <li
+                    key={JSON.stringify([
+                      service.interface,
+                      service.name,
+                      service.transport,
+                    ])}
+                  >
+                    <Monitor
+                      className="lan-discovery-icon"
+                      size={19}
+                      aria-hidden="true"
+                    />
+                    <div className="lan-discovery-device">
+                      <strong className="service-name">
+                        {discoveryCode ? 'LANVORY' : service.name}
+                      </strong>
+                      {discoveryCode && (
+                        <code aria-label={`Discovery code ${discoveryCode}`}>
+                          {discoveryCode}
+                        </code>
+                      )}
+                    </div>
+                    {paired ? (
+                      <span className="lan-discovery-paired">
+                        <CheckCircle2 size={15} aria-hidden="true" /> Paired
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        className="primary pair-device-action"
+                        disabled={!ready || resolving}
+                        aria-label={`Pair with ${service.name} on ${service.interface}`}
+                        onClick={() =>
+                          void selectPeer(service.interface, service.name)
+                        }
+                      >
+                        Pair device{' '}
+                        <ChevronRight size={15} aria-hidden="true" />
+                      </button>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
         </>
       )}
     </section>
