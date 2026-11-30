@@ -1,5 +1,5 @@
 import { InlineNotice } from '../../components/inline-notice';
-import { ChevronDown, RefreshCw, ShieldCheck } from 'lucide-react';
+import { ChevronDown, RefreshCw, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { z } from 'zod';
 import { pairedDeviceName, readPairedNames } from '../../services/paired-names';
@@ -16,12 +16,26 @@ const eventsSchema = z.array(z.object({
 export function PermissionActivity({ ownerId }: { ownerId?: string }) {
   const [events, setEvents] = useState<z.infer<typeof eventsSchema> | null>();
   const [loading, setLoading] = useState(false);
+  const [clearError, setClearError] = useState(false);
   const names = ownerId ? readPairedNames(ownerId) : {};
 
   async function refresh() {
     setLoading(true);
+    setClearError(false);
     const parsed = eventsSchema.safeParse(await window.lanvory.permissionActivity().catch(() => null));
     setEvents(parsed.success ? parsed.data : null);
+    setLoading(false);
+  }
+
+  async function clear() {
+    setLoading(true);
+    setClearError(false);
+    const cleared = await window.lanvory.clearPermissionActivity().catch(() => false);
+    if (cleared) {
+      setEvents([]);
+    } else {
+      setClearError(true);
+    }
     setLoading(false);
   }
 
@@ -36,11 +50,23 @@ export function PermissionActivity({ ownerId }: { ownerId?: string }) {
       <div className="settings-activity-body">
         <div className="settings-activity-actions">
           <p className="settings-activity-hint">See when local resources and capabilities were authorized for paired devices.</p>
-          <button type="button" className="refresh settings-activity-refresh-btn" disabled={loading} onClick={() => void refresh()}>
-            <RefreshCw size={13} className={loading ? 'spinning' : ''} aria-hidden="true" />
-            <span>Refresh activity</span>
-          </button>
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+            <button type="button" className="refresh settings-activity-refresh-btn" disabled={loading} onClick={() => void refresh()}>
+              <RefreshCw size={13} className={loading ? 'spinning' : ''} aria-hidden="true" />
+              <span>Refresh activity</span>
+            </button>
+            <button type="button" className="refresh settings-activity-refresh-btn" disabled={loading || !events?.length} onClick={() => void clear()}>
+              <Trash2 size={13} aria-hidden="true" />
+              <span>Clear activity</span>
+            </button>
+          </div>
         </div>
+        {clearError && (
+          <InlineNotice
+            message="Unable to clear permission activity."
+            tone="error"
+          />
+        )}
         {loading && (
           <InlineNotice message="Reading permission activity…" tone="info" />
         )}

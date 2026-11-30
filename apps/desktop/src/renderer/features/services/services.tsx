@@ -161,6 +161,18 @@ export function Services({
     new FormData(event.currentTarget).forEach((value, key) => {
       fields[key] = String(value).trim();
     });
+    if (action === "share") {
+      const host = fields.host ?? "";
+      const port = fields.port ?? "";
+      if (port) {
+        fields.target = `${host}:${port}`;
+      } else if (/:\d{1,5}$/.test(host)) {
+        fields.target = host;
+      } else {
+        setMessage("Enter the port number for the local app (for example 8080).");
+        return;
+      }
+    }
     if (action === "open" && fields.fingerprint !== selectedDevice) return;
     void update(action, { ...fields, ...additional });
   }
@@ -211,10 +223,34 @@ export function Services({
                 pattern="[a-z0-9][a-z0-9_\-]{0,63}"
               />
             </label>
-            <label>
-              App address on this device
-              <input name="target" required placeholder="127.0.0.1:8080" />
-            </label>
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "minmax(0, 1fr) 9.5rem",
+                gap: "12px",
+              }}
+            >
+              <label>
+                App address on this device
+                <input
+                  name="host"
+                  required
+                  defaultValue="127.0.0.1"
+                  placeholder="127.0.0.1"
+                />
+              </label>
+              <label>
+                Port
+                <input
+                  name="port"
+                  type="number"
+                  min={1}
+                  max={65535}
+                  inputMode="numeric"
+                  placeholder="8080"
+                />
+              </label>
+            </div>
             <button
               className="primary"
               type="submit"

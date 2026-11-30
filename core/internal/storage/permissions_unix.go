@@ -182,6 +182,29 @@ func PermissionEvents(dir, owner string) ([]PermissionEvent, error) {
 	return records, err
 }
 
+func ClearPermissionEvents(dir, owner string) error {
+	if owner == "" {
+		return fmt.Errorf("owner is required")
+	}
+	db, err := openState(dir)
+	if err != nil {
+		return err
+	}
+	defer closeState(db)
+	statement, err := prepare(db, `DELETE FROM permission_events WHERE owner_id=?`)
+	if err != nil {
+		return err
+	}
+	defer C.sqlite3_finalize(statement)
+	if err := bind(statement, 1, owner); err != nil {
+		return err
+	}
+	if code := C.sqlite3_step(statement); code != C.SQLITE_DONE {
+		return fmt.Errorf("clear permission events: SQLite code %d", code)
+	}
+	return nil
+}
+
 func bindGrant(statement *C.sqlite3_stmt, owner string, grant Grant) error {
 	for i, value := range []string{owner, grant.Fingerprint, grant.Capability, grant.Resource} {
 		if err := bind(statement, i+1, value); err != nil {

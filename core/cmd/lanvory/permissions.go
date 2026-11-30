@@ -15,7 +15,7 @@ func validPermissionCommand(args []string) bool {
 		return false
 	}
 	switch args[1] {
-	case "list", "audit":
+	case "list", "audit", "clear-audit":
 		return len(args) == 2
 	case "check", "revoke":
 		return len(args) == 5
@@ -40,6 +40,8 @@ func runPermissions(ctx context.Context, dir string, output *json.Encoder, args 
 			return err
 		}
 		return output.Encode(events)
+	case "clear-audit":
+		return local.ClearPermissionEvents(ctx, dir)
 	case "check":
 		decision, err := local.CheckGrant(ctx, dir, args[1], args[2], args[3])
 		if err != nil {

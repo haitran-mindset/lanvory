@@ -17,6 +17,10 @@ export interface DesktopApi {
   setPairingAlerts(enabled: boolean): Promise<boolean>;
   startMinimized(): Promise<boolean | null>;
   setStartMinimized(enabled: boolean): Promise<boolean>;
+  keepRunning(): Promise<boolean | null>;
+  setKeepRunning(enabled: boolean): Promise<boolean>;
+  showMenuBar(): Promise<boolean | null>;
+  setShowMenuBar(enabled: boolean): Promise<boolean>;
   renameDevice(name: string): Promise<unknown>;
   setInterfaceApproval(adapter: string, approved: boolean): Promise<boolean>;
   setListener(action: 'start' | 'stop', adapter?: string, bind?: string, pairing?: boolean): Promise<unknown>;
@@ -52,6 +56,7 @@ export interface DesktopApi {
   discoverServices(adapter: string, endpoint: string, fingerprint: string): Promise<unknown>;
   revealInboxFile(fileName: string): Promise<'opened' | 'missing' | 'failed'>;
   permissionActivity(): Promise<unknown>;
+  clearPermissionActivity(): Promise<boolean>;
   inboxAccess(): Promise<unknown>;
   setInboxAccess(fingerprint: string, allowed: boolean, duration?: 'until-revoked' | 'hour' | 'day'): Promise<boolean>;
   fileSnapshot(): Promise<unknown>;

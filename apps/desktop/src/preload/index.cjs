@@ -27,6 +27,7 @@ contextBridge.exposeInMainWorld('lanvory', {
   discoverServices: (adapter, endpoint, pin) => ipcRenderer.invoke('lanvory:service-discover', adapter, endpoint, pin),
   revealInboxFile: (fileName) => ipcRenderer.invoke('lanvory:reveal-inbox-file', fileName),
   permissionActivity: () => ipcRenderer.invoke('lanvory:permission-activity'),
+  clearPermissionActivity: () => ipcRenderer.invoke('lanvory:clear-permission-activity'),
   inboxAccess: () => ipcRenderer.invoke('lanvory:inbox-access'),
   setInboxAccess: (fingerprint, allowed, duration) => ipcRenderer.invoke('lanvory:set-inbox-access', fingerprint, allowed, duration),
   fileSnapshot: () => ipcRenderer.invoke('lanvory:file-snapshot'),
@@ -114,6 +115,10 @@ contextBridge.exposeInMainWorld('lanvory', {
   nearbyConnect: (serviceName) => ipcRenderer.invoke('lanvory:nearby-connect', serviceName),
   nearbyPair: (endpoint, fingerprint) => ipcRenderer.invoke('lanvory:nearby-pair', endpoint, fingerprint),
   identity: (retry) => ipcRenderer.invoke('lanvory:identity', retry === true),
+  keepRunning: () => ipcRenderer.invoke('lanvory:keep-running'),
+  setKeepRunning: (enabled) => ipcRenderer.invoke('lanvory:set-keep-running', enabled),
+  showMenuBar: () => ipcRenderer.invoke('lanvory:show-menu-bar'),
+  setShowMenuBar: (enabled) => ipcRenderer.invoke('lanvory:set-show-menu-bar', enabled),
   onNavigate: (callback) => {
     const listener = (_event, page) => {
       if (typeof page === 'string') callback(page);

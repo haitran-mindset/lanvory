@@ -13,3 +13,5 @@ func SetGrant(string, string, Grant, bool) error                 { return errPer
 func HasGrant(string, string, Grant, time.Time) (bool, error)    { return false, errPermissionStorage }
 func Grants(string, string) ([]Grant, error)                     { return nil, errPermissionStorage }
 func PermissionEvents(string, string) ([]PermissionEvent, error) { return nil, errPermissionStorage }
+func ClearPermissionEvents(string, string) error                 { return errPermissionStorage }
+func ClearPermissionEvents(string, string) error                 { return errPermissionStorage }

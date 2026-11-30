@@ -79,6 +79,10 @@ export function SettingsPanel({ name, onRename, textSize, onTextSizeChange, them
   const [minimized, setMinimized] = useState<boolean | null>(null);
   const [savingStartup, setSavingStartup] = useState(false);
   const [startupError, setStartupError] = useState(false);
+  const [keepRunning, setKeepRunning] = useState<boolean | null>(null);
+  const [savingKeepRunning, setSavingKeepRunning] = useState(false);
+  const [showMenuBar, setShowMenuBar] = useState<boolean | null>(null);
+  const [savingMenuBar, setSavingMenuBar] = useState(false);
   const [defaultDuration, setDefaultDuration] = useState<DefaultDuration>(readDefaultDuration);
   const [durationSaved, setDurationSaved] = useState(true);
 
@@ -89,6 +93,12 @@ export function SettingsPanel({ name, onRename, textSize, onTextSizeChange, them
     }).catch(() => {
       if (active) setStartupError(true);
     });
+    void window.lanvory.keepRunning().then((enabled) => {
+      if (active) setKeepRunning(enabled);
+    }).catch(() => {});
+    void window.lanvory.showMenuBar().then((enabled) => {
+      if (active) setShowMenuBar(enabled);
+    }).catch(() => {});
     return () => { active = false; };
   }, []);
 
@@ -144,6 +154,22 @@ export function SettingsPanel({ name, onRename, textSize, onTextSizeChange, them
     if (saved) setPairingAlerts(enabled);
     setAlertsError(!saved);
     setSavingAlerts(false);
+  }
+
+  async function saveKeepRunning(enabled: boolean) {
+    setSavingKeepRunning(true);
+    const saved = await window.lanvory.setKeepRunning(enabled).catch(() => false);
+    if (saved) setKeepRunning(enabled);
+    setStartupError(!saved);
+    setSavingKeepRunning(false);
+  }
+
+  async function saveShowMenuBar(enabled: boolean) {
+    setSavingMenuBar(true);
+    const saved = await window.lanvory.setShowMenuBar(enabled).catch(() => false);
+    if (saved) setShowMenuBar(enabled);
+    setStartupError(!saved);
+    setSavingMenuBar(false);
   }
 
   async function saveStartup(enabled: boolean) {
@@ -365,6 +391,20 @@ export function SettingsPanel({ name, onRename, textSize, onTextSizeChange, them
                   <span>Start minimized<small>Keep the window out of the way when Lanvory opens.</small></span>
                   <Checkbox id="settings-startup" aria-label="Start minimized" checked={minimized} disabled={savingStartup}
                     onCheckedChange={(checked) => void saveStartup(checked === true)} />
+                </label>
+              )}
+              {keepRunning !== null && (
+                <label className="settings-toggle">
+                  <span>Keep running in background<small>Stay active in the background when you close the main window.</small></span>
+                  <Checkbox id="settings-keepRunning" aria-label="Keep running in background" checked={keepRunning} disabled={savingKeepRunning}
+                    onCheckedChange={(checked) => void saveKeepRunning(checked === true)} />
+                </label>
+              )}
+              {showMenuBar !== null && (
+                <label className="settings-toggle">
+                  <span>Show menu bar icon<small>Display the Lanvory status icon in the macOS Menu Bar.</small></span>
+                  <Checkbox id="settings-menuBar" aria-label="Show menu bar icon" checked={showMenuBar} disabled={savingMenuBar}
+                    onCheckedChange={(checked) => void saveShowMenuBar(checked === true)} />
                 </label>
               )}
               {startupError && (

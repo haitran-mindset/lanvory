@@ -42,6 +42,13 @@ func registerPermissions(mux *http.ServeMux, dir, owner string, policyMu *sync.M
 		}
 		writeJSON(w, events)
 	})
+	mux.HandleFunc("DELETE "+permissionEventRoute, func(w http.ResponseWriter, _ *http.Request) {
+		if err := storage.ClearPermissionEvents(dir, owner); err != nil {
+			http.Error(w, "Unable to clear permission events", http.StatusServiceUnavailable)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
 	mux.HandleFunc("GET "+permissionCheckRoute, func(w http.ResponseWriter, r *http.Request) {
 		grant, err := grantFromRequest(r)
 		if err != nil {
@@ -160,4 +167,8 @@ func ListPermissionEvents(ctx context.Context, dir string) ([]storage.Permission
 	var events []storage.PermissionEvent
 	err := requestLocal(ctx, dir, http.MethodGet, permissionEventRoute, &events)
 	return events, err
+}
+
+func ClearPermissionEvents(ctx context.Context, dir string) error {
+	return requestLocal(ctx, dir, http.MethodDelete, permissionEventRoute, nil)
 }

@@ -249,16 +249,7 @@ export function ScreenPreview({
             </fieldset>
           </div>
         )}
-        {active ? (
-          <button
-            type="button"
-            className="screen-stop-action screen-stop-preview"
-            onClick={stop}
-          >
-            <Square size={16} aria-hidden="true" />
-            Stop preview
-          </button>
-        ) : selection ? (
+        {!active && selection && (
           <button
             type="button"
             className="primary"
@@ -267,17 +258,37 @@ export function ScreenPreview({
           >
             Start local preview
           </button>
-        ) : null}
+        )}
       </div>
-      <video
-        className="screen-preview-video"
-        ref={video}
-        hidden={!active}
-        autoPlay
-        muted
-        playsInline
-        aria-label="Local screen preview"
-      />
+      <div className="screen-preview-frame" hidden={!active}>
+        <div className="screen-preview-toolbar">
+          <div className="screen-preview-status">
+            <span className="screen-preview-dot" aria-hidden="true" />
+            <span>Local preview</span>
+            {selection && (
+              <strong title={sources.find((s) => s.id === selection)?.name}>
+                {sources.find((s) => s.id === selection)?.name}
+              </strong>
+            )}
+          </div>
+          <button
+            type="button"
+            className="screen-stop-action screen-stop-preview screen-stop-compact"
+            onClick={stop}
+          >
+            <Square size={13} aria-hidden="true" />
+            Stop preview
+          </button>
+        </div>
+        <video
+          className="screen-preview-video"
+          ref={video}
+          autoPlay
+          muted
+          playsInline
+          aria-label="Local screen preview"
+        />
+      </div>
       {message && <InlineNotice message={message} tone="warning" />}
       <ScreenSession
         error={sessionError}

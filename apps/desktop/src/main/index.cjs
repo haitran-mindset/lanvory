@@ -181,6 +181,30 @@ function profileFlag(name) {
   return path.join(app.getPath('userData'), name);
 }
 
+function keepRunningEnabled() {
+  return !existsSync(profileFlag('disable-background'));
+}
+
+function menuBarIconEnabled() {
+  return !existsSync(profileFlag('hide-menu-bar'));
+}
+
+function initMenuBar() {
+  if (process.platform !== 'darwin' || menuBar) return;
+  menuBar = createMenuBar({
+    open: openWindow,
+    navigate: (targetPage) => {
+      openWindow();
+      if (['Devices', 'Sharing', 'Services', 'Network', 'Settings'].includes(targetPage)) {
+        window?.webContents.send('lanvory:navigate', targetPage);
+      }
+    },
+    stopScreenSharing: () => window?.webContents.send('lanvory:stop-screen-sharing'),
+    retry: () => { void daemonStatus(true); },
+    quit: () => app.quit(),
+  });
+}
+
 function setProfileFlag(name, enabled) {
   const filename = profileFlag(name);
   try {
@@ -235,7 +259,7 @@ function createWindow(show = true) {
       })
     : undefined;
   window.on('close', (event) => {
-    if (process.platform === 'darwin' && menuBar && !stopping) {
+    if (process.platform === 'darwin' && keepRunningEnabled() && !stopping) {
       event.preventDefault();
       window.hide();
     }
@@ -411,6 +435,33 @@ if (!app.requestSingleInstanceLock()) {
       assertTrustedFrame(event);
       if (process.platform !== 'darwin' || typeof enabled !== 'boolean') return false;
       return setProfileFlag('start-minimized', enabled);
+    });
+    ipcMain.handle('lanvory:keep-running', (event) => {
+      assertTrustedFrame(event);
+      return process.platform === 'darwin' ? keepRunningEnabled() : null;
+    });
+    ipcMain.handle('lanvory:set-keep-running', (event, enabled) => {
+      assertTrustedFrame(event);
+      if (process.platform !== 'darwin' || typeof enabled !== 'boolean') return false;
+      return setProfileFlag('disable-background', !enabled);
+    });
+    ipcMain.handle('lanvory:show-menu-bar', (event) => {
+      assertTrustedFrame(event);
+      return process.platform === 'darwin' ? menuBarIconEnabled() : null;
+    });
+    ipcMain.handle('lanvory:set-show-menu-bar', (event, enabled) => {
+      assertTrustedFrame(event);
+      if (process.platform !== 'darwin' || typeof enabled !== 'boolean') return false;
+      const saved = setProfileFlag('hide-menu-bar', !enabled);
+      if (!saved) return false;
+      if (enabled) {
+        initMenuBar();
+        void daemonStatus(true);
+      } else {
+        menuBar?.destroy();
+        menuBar = undefined;
+      }
+      return true;
     });
     ipcMain.handle('lanvory:pairing-alerts', (event) => {
       assertTrustedFrame(event);
@@ -698,6 +749,15 @@ if (!app.requestSingleInstanceLock()) {
         return JSON.parse(stdout);
       } catch {
         return null;
+      }
+    });
+    ipcMain.handle('lanvory:clear-permission-activity', async (event) => {
+      assertTrustedFrame(event);
+      try {
+        await exec(path.join(bundle, 'lanvory'), ['permissions', 'clear-audit'], { timeout: 4000, maxBuffer: 4096 });
+        return true;
+      } catch {
+        return false;
       }
     });
     ipcMain.handle('lanvory:inbox-access', async (event) => {
@@ -1389,19 +1449,10 @@ if (!app.requestSingleInstanceLock()) {
     });
     ready = true;
     if (process.platform === 'darwin') {
-      menuBar = createMenuBar({
-        open: openWindow,
-        navigate: (targetPage) => {
-          openWindow();
-          if (['Devices', 'Sharing', 'Services', 'Network', 'Settings'].includes(targetPage)) {
-            window?.webContents.send('lanvory:navigate', targetPage);
-          }
-        },
-        stopScreenSharing: () => window?.webContents.send('lanvory:stop-screen-sharing'),
-        retry: () => { void daemonStatus(true); },
-        quit: () => app.quit(),
-      });
-      if (menuBar) backgroundCheck = setInterval(() => {
+      if (menuBarIconEnabled()) {
+        initMenuBar();
+      }
+      if (menuBar || keepRunningEnabled()) backgroundCheck = setInterval(() => {
         if (window?.isVisible() && !window.isMinimized()) return;
         void daemonStatus();
         if (Notification.isSupported()) {
