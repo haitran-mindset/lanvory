@@ -94,7 +94,12 @@ try {
   await mkdir(notices);
   const npmComponents = new Map();
   async function copyPackageNotice(name, resolve) {
-    let folder = path.dirname(resolve.resolve(name));
+    let folder;
+    try {
+      folder = path.dirname(resolve.resolve(`${name}/package.json`));
+    } catch {
+      folder = path.dirname(resolve.resolve(name));
+    }
     for (;;) {
       const manifestPath = path.join(folder, 'package.json');
       let manifest;
@@ -110,7 +115,7 @@ try {
         const label = /^[a-z0-9-]+$/.test(name) ? name : name.replace(/[^a-zA-Z0-9_.-]/g, '_');
         const filename = name.startsWith('@') ? `${label}-${manifest.version}.txt` : `${label}.txt`;
         const files = await readdir(folder);
-        const license = files.find((file) => /^license(?:\.txt|\.md)?$/i.test(file));
+        const license = files.find((file) => /^licen[cs]e(?:\.txt|\.md)?$/i.test(file));
         // Some registry tarballs omit the notice published in their upstream repository.
         const licensePath = license
           ? path.join(folder, license)
