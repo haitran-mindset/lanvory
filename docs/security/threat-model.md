@@ -24,6 +24,14 @@ Folder Sync checks a per-peer folder grant before accepting the session and veri
 
 A saved trust relationship allows a peer to send an invitation. The viewer must accept before the daemon will expose frames. The sender grants macOS capture access, selects a source, and confirms the local preview. Scoped mutual TLS authenticates peer requests. Frame size and dimensions are bounded, and the receiver keeps the latest frame in memory. The viewer can still copy visible material using OS tools. See the [Screen Sharing protocol](../protocols/screen-sharing.md).
 
+## Browser Access
+
+Browser Access serves temporary guest sessions over unencrypted HTTP strictly on an approved local network interface (`LAN`), without internet relays or guest app installation. Links expire automatically after 10 minutes and can be ended early by the host. A file link permits downloading only the selected file, while screen and local HTTP service guests must enter a display name and wait for explicit host approval per session.
+
+## Activity and latency
+
+The local activity meter records only aggregate per-day, per-feature, and per-peer byte counts in memory without retaining application payloads. Latency measurements (`lanvory-latency/1`) use pinned mutual TLS over an approved LAN or registered P2P endpoint and only run when requested from the UI.
+
 ## Release distribution
 
 The packaged macOS app checks the public GitHub Releases endpoint for a newer stable tag. It checks the expected asset name and URL for the running architecture and opens the download in the browser after the user chooses **Download update**. The user installs the DMG manually.

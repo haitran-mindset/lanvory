@@ -43,9 +43,9 @@ function createMenuBar({ open, navigate, retry, quit, stopScreenSharing }) {
       ...(screenSharing ? [{ label: 'Stop Screen Sharing', click: stopScreenSharing }] : []),
       ...(navigate ? [
         { type: 'separator' },
+        { label: 'Local Network', icon: navAvailable && localNetwork ? activeDot : inactiveDot, click: () => navigate('Network') },
         { label: 'Send Files…', enabled: navAvailable, click: () => navigate('Sharing') },
         { label: 'Manage Services', enabled: navAvailable, click: () => navigate('Services') },
-        { label: 'Local Network', icon: navAvailable && localNetwork ? activeDot : inactiveDot, click: () => navigate('Network') },
         { label: 'Settings', click: () => navigate('Settings') },
       ] : []),
       { type: 'separator' },

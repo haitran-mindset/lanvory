@@ -816,9 +816,10 @@ if (!app.requestSingleInstanceLock()) {
       return exec(path.join(bundle, 'lanvory'), ['files', allow ? 'approve' : 'decline', id],
         { timeout: 4000, maxBuffer: 4096 }).then(() => true, () => false);
     });
-    ipcMain.handle('lanvory:browser-start', async (event, kind, serviceId) => {
+    ipcMain.handle('lanvory:browser-start', async (event, kind, serviceId, durationMinutes) => {
       assertTrustedFrame(event);
       if (!['file', 'screen', 'service'].includes(kind)) return { error: 'Invalid session type.' };
+      const minutes = [5, 10, 30, 60, 120].includes(durationMinutes) ? durationMinutes : 10;
       const canStart = () => !stopping && window?.webContents === event.sender;
       let filePath;
       try {
@@ -837,7 +838,7 @@ if (!app.requestSingleInstanceLock()) {
         }
         if (kind === 'service' && (typeof serviceId !== 'string' || !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(serviceId)))
           return { error: 'Choose a registered local HTTP service.' };
-        return await browserAccess.start(kind, kind === 'service' ? serviceId : filePath, canStart);
+        return await browserAccess.start(kind, kind === 'service' ? serviceId : filePath, canStart, minutes * 60_000);
       } catch (error) {
         return { error: error.code ? 'Could not open a local browser session.' : error.message };
       }
@@ -849,6 +850,11 @@ if (!app.requestSingleInstanceLock()) {
     ipcMain.handle('lanvory:browser-stop', (event) => {
       assertTrustedFrame(event);
       browserAccess.stop();
+    });
+    ipcMain.handle('lanvory:browser-extend', (event, minutes) => {
+      assertTrustedFrame(event);
+      const add = [5, 10, 30].includes(minutes) ? minutes : 10;
+      return browserAccess.extend(add);
     });
     ipcMain.handle('lanvory:browser-viewer', (event, sessionId, id, approve) => {
       assertTrustedFrame(event);
@@ -1267,6 +1273,9 @@ if (!app.requestSingleInstanceLock()) {
       }
       if (lower.includes('permission denied') || lower.includes('unauthorized')) {
         return 'Permission denied by the other device. Ask the owner to grant access for this device.';
+      }
+      if (lower.includes('interface is unavailable or ineligible')) {
+        return 'The selected network adapter is not active or approved. Open Network to enable Local Network or choose an active adapter.';
       }
       return text;
     }

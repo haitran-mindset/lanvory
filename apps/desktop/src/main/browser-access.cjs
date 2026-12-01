@@ -98,9 +98,16 @@ function createBrowserAccess({
     };
   };
 
-  async function start(kind, input, canStart) {
+  async function start(kind, input, canStart, durationMs = lifetime) {
     if (active || starting)
       throw new Error('Close the current browser session first.');
+    const sessionLifetime =
+      typeof durationMs === 'number' &&
+      Number.isFinite(durationMs) &&
+      durationMs >= 5 * 60_000 &&
+      durationMs <= 2 * 60 * 60_000
+        ? durationMs
+        : lifetime;
     starting = true;
     const operation = generation;
     const filePath = kind === 'file' ? input : undefined;
@@ -471,7 +478,24 @@ function createBrowserAccess({
     return true;
   }
 
-  return { start, stop, status, frame, decide };
+  function extend(minutes = 10) {
+    if (!active || Date.now() >= active.expiresAt) return null;
+    const addMs =
+      typeof minutes === 'number' && Number.isFinite(minutes) && minutes > 0
+        ? minutes * 60_000
+        : 10 * 60_000;
+    const maxExpiresAt = Date.now() + 2 * 60 * 60_000;
+    active.expiresAt = Math.min(maxExpiresAt, active.expiresAt + addMs);
+    clearTimeout(active.expiry);
+    const session = active;
+    session.expiry = setTimeout(
+      () => stop(session),
+      Math.max(1000, session.expiresAt - Date.now()),
+    );
+    return status();
+  }
+
+  return { start, stop, extend, status, frame, decide };
 }
 
 module.exports = { createBrowserAccess };

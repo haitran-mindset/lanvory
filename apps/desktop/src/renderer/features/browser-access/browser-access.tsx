@@ -56,6 +56,7 @@ export function BrowserAccess({
   const [source, setSource] = useState('');
   const [services, setServices] = useState<{ id: string; target: string }[]>();
   const [serviceId, setServiceId] = useState('');
+  const [durationMinutes, setDurationMinutes] = useState(10);
   const [streamMode, setStreamMode] = useState<StreamMode>('auto');
   const qr = useRef<HTMLCanvasElement>(null);
   const [busy, setBusy] = useState(false);
@@ -273,6 +274,7 @@ export function BrowserAccess({
       const result = await window.lanvory.browserStart(
         kind,
         kind === 'service' ? serviceId : undefined,
+        durationMinutes,
       );
       if (
         !result ||
@@ -519,6 +521,20 @@ export function BrowserAccess({
               </aside>
             </>
           )}
+          <SelectField
+            label="Link expires in"
+            name="browserDuration"
+            value={String(durationMinutes)}
+            disabled={busy}
+            onValueChange={(value) => setDurationMinutes(Number(value) || 10)}
+            options={[
+              { value: '5', label: '5 minutes' },
+              { value: '10', label: '10 minutes' },
+              { value: '30', label: '30 minutes' },
+              { value: '60', label: '1 hour' },
+              { value: '120', label: '2 hours' },
+            ]}
+          />
           <div className="browser-setup-footer">
             <div className="browser-setup-network" data-online={lanActive}>
               {lanActive ? (
@@ -590,13 +606,32 @@ export function BrowserAccess({
                 local network.
               </p>
               <div className="browser-access-session-meta">
-                <span>
+                <span
+                  className="browser-access-timer"
+                  data-urgent={remaining <= 120}
+                >
                   <Clock3 size={15} aria-hidden="true" /> Expires in{' '}
                   <strong>
-                    {Math.floor(remaining / 60)}:
-                    {String(remaining % 60).padStart(2, '0')}
+                    {remaining >= 3600
+                      ? `${Math.floor(remaining / 3600)}:${String(Math.floor((remaining % 3600) / 60)).padStart(2, '0')}:${String(remaining % 60).padStart(2, '0')}`
+                      : `${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')}`}
                   </strong>
                 </span>
+                <button
+                  type="button"
+                  className="browser-access-extend"
+                  disabled={busy || remaining >= 2 * 3600 - 30}
+                  onClick={() => {
+                    void window.lanvory
+                      .browserExtend(10)
+                      .then((updated) => {
+                        if (updated) setSession(updated);
+                      })
+                      .catch(() => {});
+                  }}
+                >
+                  +10 min
+                </button>
                 {session.kind === 'file' && (
                   <span role="status">
                     <Download size={15} aria-hidden="true" />{' '}

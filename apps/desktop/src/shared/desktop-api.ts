@@ -77,7 +77,8 @@ export interface DesktopApi {
   serviceSnapshot(): Promise<unknown>;
   serviceAction(action: string, input: Record<string, string>): Promise<{ ok: boolean; error?: string }>;
   decideFile(id: string, allow: boolean): Promise<boolean>;
-  browserStart(kind: BrowserSession['kind'], serviceId?: string): Promise<BrowserSession | { error: string } | null>;
+  browserStart(kind: BrowserSession['kind'], serviceId?: string, durationMinutes?: number): Promise<BrowserSession | { error: string } | null>;
+  browserExtend(minutes?: number): Promise<BrowserSession | null>;
   browserStatus(): Promise<BrowserSession | null>;
   browserStop(): Promise<void>;
   browserViewer(sessionId: string, id: number, approve: boolean): Promise<BrowserSession | null>;

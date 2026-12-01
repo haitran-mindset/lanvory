@@ -166,6 +166,48 @@
   color: var(--foreground);
   font-variant-numeric: tabular-nums;
 }
+.browser-access-timer {
+  padding: 5px 11px;
+  border: 1px solid color-mix(in srgb, var(--accent) 42%, var(--line));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 12%, var(--inset));
+  color: var(--foreground);
+  font-weight: 500;
+}
+.browser-access-timer > svg {
+  color: var(--accent);
+}
+.browser-access-timer strong {
+  color: var(--accent);
+  font-weight: 700;
+  font-size: 0.9rem;
+}
+.browser-access-timer[data-urgent='true'] {
+  border-color: color-mix(in srgb, #edbb74 55%, var(--line));
+  background: color-mix(in srgb, #edbb74 14%, var(--inset));
+}
+.browser-access-timer[data-urgent='true'] > svg,
+.browser-access-timer[data-urgent='true'] strong {
+  color: light-dark(#9a5b08, #f3c47e);
+}
+.browser-access-extend {
+  min-height: 30px;
+  padding: 4px 10px;
+  border: 1px solid var(--action-line);
+  border-radius: 999px;
+  background: var(--selected);
+  color: var(--foreground);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.browser-access-extend:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+.browser-access-extend:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
 .browser-access-code {
   display: grid;
   justify-items: center;

@@ -1,5 +1,5 @@
 import {
-  Bluetooth, Fingerprint, FolderSync, FolderUp, Globe, HardDrive, KeyRound, Laptop, LockKeyhole, Monitor, Network, Radar, ScreenShare, ShieldCheck, SlidersHorizontal, Unplug,
+  Activity, Bluetooth, Fingerprint, FolderSync, FolderUp, Globe, HardDrive, KeyRound, Laptop, LockKeyhole, Monitor, Network, Radar, ScreenShare, ShieldCheck, SlidersHorizontal, Unplug,
 } from 'lucide-react'
 
 export const features = [
@@ -14,13 +14,13 @@ export const features = [
     title: 'Screen Sharing',
     icon: ScreenShare,
     description:
-      'Share a window or display directly with a paired Mac over LAN or Bluetooth + Wi-Fi P2P, without an internet relay.',
+      'Share a window or display directly with a paired Mac over LAN or Bluetooth + Wi-Fi P2P, with hardware-accelerated H.264 and lossless still frames.',
     highlights: [
-      'Preview the source and invite a paired Mac',
-      'View in a separate window or full screen',
-      'Adaptive image quality and per-session consent',
+      'Auto, Code & Text (sharp PNG), and 60 FPS Motion modes',
+      'Hardware-accelerated H.264 with automatic JPEG/PNG fallback',
+      'View in an embedded or separate fullscreen window with per-session consent',
     ],
-    flow: ['Choose a source', 'Invite a paired Mac', 'Accept & view'],
+    flow: ['Choose a source', 'Pick stream mode', 'Accept & view'],
     guide: 'docs/protocols/screen-sharing.md',
   },
   {
@@ -44,14 +44,14 @@ export const features = [
   },
   {
     id: 'folder-sync', title: 'Folder Sync', icon: FolderSync,
-    description: 'Register folders for send-only, receive-only, or two-way sync. Choose which trusted devices can sync each folder.',
-    highlights: ['Send-only, receive-only, or two-way modes', 'Preserves conflict copies instead of overwriting', 'Grant & revoke sync per device anytime'],
-    flow: ['Selected folder', 'Detect changes', 'Synced safely'],
+    description: 'Register folders for send-only, receive-only, or two-way sync. Discover shared folders and accept in one click.',
+    highlights: ['One-click Find shared folders & Accept & Sync', 'Optional Auto-sync with conflict copy preservation', 'Send-only, receive-only, or two-way modes'],
+    flow: ['Share or discover', 'Accept & Sync', 'Synced safely'],
   },
   {
     id: 'service-bridge', title: 'Service Bridge', icon: Unplug,
-    description: 'Open a service hosted on a trusted device through a private local port. Grant and revoke access for each shared service.',
-    highlights: ['Share local web apps or DBs privately', 'Never exposes ports to the public network', 'Timed or instant-revoke access per peer'],
+    description: 'Open a service hosted on a trusted device through a private local port. Discover shared services and connect in one click.',
+    highlights: ['One-click Find shared services & Connect', 'Share local web apps or DBs without exposing public ports', 'Timed or instant-revoke access per peer'],
     flow: ['Local app :8080', 'Encrypted tunnel', 'Peer :8080'],
   },
   {
@@ -63,8 +63,14 @@ export const features = [
   {
     id: 'device-discovery', title: 'Device Discovery', icon: Radar,
     description: 'Find Lanvory devices on approved LAN adapters, via Bluetooth + Wi-Fi P2P, or by entering a local address manually.',
-    highlights: ['Scans only adapters you explicitly approve', 'Manual IP fallback when mDNS is blocked', 'Discovered devices stay untrusted until paired'],
+    highlights: ['Scans only adapters you explicitly approve', 'Auto-refreshes paired peer LAN addresses on scan', 'Discovered devices stay untrusted until paired'],
     flow: ['Approved adapter', 'Nearby scan', 'Ready to pair'],
+  },
+  {
+    id: 'activity-insights', title: 'Activity & Connection Quality', icon: Activity,
+    description: 'Monitor real-time upload/download throughput, 7-day transfer history by feature and device, and authenticated peer latency.',
+    highlights: ['Live Network Throughput sampled every 2 seconds', '7-day Data Transfer breakdown by feature & device', '5-sample authenticated mTLS RTT check per peer'],
+    flow: ['Open Activity', 'Inspect throughput', 'Measure RTT'],
   },
   {
     id: 'secure-pairing', title: 'Secure Pairing', icon: ShieldCheck,
@@ -111,9 +117,9 @@ export const copy = {
     },
   ],
   why: [
-    ['No router? Still connected.', 'Use your local Wi-Fi or Ethernet network, or connect nearby devices directly via Bluetooth + Wi-Fi P2P when there’s no router or public Wi-Fi blocks sharing.'],
-    ['Watch & open without waiting.', 'Browse shared folders and stream large videos or files right away—without copying gigabytes onto your drive.'],
-    ['Share local apps, safely.', 'Let a trusted device open an app running on your computer without exposing it to the internet or the rest of the network.'],
+    ['Works anywhere, even offline.', 'Connect nearby devices over your Wi-Fi or directly between computers—even when the internet is down or there’s no router.'],
+    ['Share files, screens & folders in one place.', 'Send files, keep folders in sync, watch shared videos without waiting, or let friends view your screen right from their browser.'],
+    ['Private by default, always in your control.', 'Nothing ever leaves your local network or touches the cloud. You choose which devices to trust, what they can access, and can stop anytime.'],
   ],
   featureIntro: 'Discover nearby devices, share files, screens, and services, and work across your local network.',
   steps: [
@@ -199,7 +205,7 @@ export const copy = {
       title: 'macOS desktop',
       icon: Laptop,
       description:
-        'Apple Silicon and Intel builds with direct Screen Sharing, file sharing, Folder Sync, Live Resource Mount, and update notices.',
+        'Apple Silicon and Intel builds with H.264 Screen Sharing (Auto, Code & Text, 60 FPS Motion), Browser Access, 1-click Folder Sync, Live Resource Mount, Service Bridge, and Activity Insights.',
     },
     {
       phase: 'Current focus',
@@ -211,13 +217,6 @@ export const copy = {
     {
       phase: 'Next', title: 'Signed macOS releases', icon: ShieldCheck,
       description: 'Add Apple Developer ID signing and notarization to simplify installation and prepare for in-app updates.',
-    },
-    {
-      phase: 'Next',
-      title: 'Smoother Screen Sharing',
-      icon: ScreenShare,
-      description:
-        'Evaluate low-latency video encoding to keep text sharp and motion responsive under changing network conditions.',
     },
     {
       phase: 'Next',
@@ -263,7 +262,7 @@ export const securityControls = [
   },
   {
     title: 'Resource-level permissions', icon: SlidersHorizontal,
-    description: 'A paired device starts with no resource access. Grant access to a specific inbox or service, review permission changes locally, and revoke access when needed.',
+    description: 'A paired device starts with no resource access. Grant access to a specific inbox or service, review or clear permission activity locally, and revoke access when needed.',
   },
   {
     title: 'Approved and verified files', icon: ShieldCheck,
@@ -321,10 +320,10 @@ export const technicalArchitecture = {
       link: 'docs/protocols/sync.md',
     },
     {
-      technology: 'Adaptive JPEG + scoped mTLS',
+      technology: 'H.264 / PNG / JPEG + scoped mTLS',
       icon: ScreenShare,
       description:
-        'Stream adaptive screen frames over mutually authenticated TCP on LAN or direct Wi-Fi after the viewer accepts.',
+        'Stream hardware-accelerated H.264 (LVH1), lossless PNG still frames, or adaptive JPEG frames over mutually authenticated TCP on LAN or direct Wi-Fi after the viewer accepts.',
       link: 'docs/protocols/screen-sharing.md',
     },
     {
@@ -373,9 +372,9 @@ export const comparison = {
     },
     {
       id: 'browser-access',
-      replaces: 'Browser Access',
-      role: 'Guest sharing',
-      capability: 'Temporary link or QR for guests on the same LAN',
+      replaces: 'ngrok / Deskreen / qrcp',
+      role: 'Browser Access',
+      capability: '3-in-1 guest link or QR for files, screen & local apps on LAN',
     },
   ],
   metrics: [
@@ -447,12 +446,12 @@ export const comparison = {
     },
     {
       id: 'browser-access',
-      name: 'Paired-device sharing',
-      summary: 'Compare the two ways Lanvory shares resources on a local network.',
+      name: 'ngrok / Deskreen / qrcp',
+      summary: 'Separate cloud tunnels or single-purpose tools—Lanvory combines all three offline.',
       pairs: [
-        ['Both devices run Lanvory and verify their pairing', 'The host sends a temporary link or QR code to the guest’s browser'],
-        ['Send files with recipient approval, invite a paired Mac to view a screen, or grant access to a service', 'Guests download a selected file directly. Screen and HTTP service access requires individual host approval'],
-        ['Paired connections use mutual TLS over LAN or direct Wi-Fi P2P', 'Guest sessions use HTTP on the same LAN, expire after 10 minutes, and can be ended early'],
+        ['ngrok requires internet & cloud relay for local web apps', 'Share local HTTP apps offline on the same LAN via QR or link'],
+        ['Deskreen handles screen sharing only; qrcp handles files only', 'One workflow for guest file downloads, screen viewing & HTTP apps'],
+        ['No unified guest approval or 10-minute link expiry', 'Per-guest name approval for screen/services with 10-minute expiry & instant stop'],
       ],
     },
   ],

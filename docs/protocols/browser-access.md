@@ -33,4 +33,4 @@ Browser Access forwards requests to the selected loopback HTTP endpoint. WebSock
 
 ## End a session
 
-A session lasts up to 10 minutes. Select **Revoke** to remove an individual screen or service guest, or **End session** to close access for everyone. Browser Access uses unencrypted HTTP on the LAN, so share links only on a network you trust.
+Choose a link lifetime from **5 minutes** to **2 hours** (default **10 minutes**) before starting. Both the host and the guest browser display a live countdown timer, and the host can click **+10 min** while a session is active (up to 2 hours remaining) without changing the link or QR code. Select **Revoke** to remove an individual screen or service guest, or **End session** to close access for everyone. Browser Access uses unencrypted HTTP on the LAN, so share links only on a network you trust.

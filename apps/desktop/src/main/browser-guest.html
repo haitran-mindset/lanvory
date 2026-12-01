@@ -35,8 +35,9 @@
         justify-content: space-between;
         align-items: center;
         gap: 0.75rem;
-        padding: 0.9rem clamp(1rem, 5vw, 3rem);
+        padding: 0.8rem clamp(1rem, 4vw, 2.5rem);
         border-bottom: 1px solid var(--line);
+        background: color-mix(in srgb, var(--panel) 72%, #101615);
       }
       .brand,
       .network {
@@ -72,8 +73,35 @@
         );
       }
       .network {
+        padding: 0.25rem 0.68rem;
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        background: var(--panel);
         color: var(--muted);
-        font-size: 0.8125rem;
+        font-size: 0.78rem;
+        font-weight: 500;
+      }
+      .header-meta {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.5rem;
+      }
+      .guest-timer {
+        display: inline-flex;
+        align-items: center;
+        padding: 0.25rem 0.68rem;
+        border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--line));
+        border-radius: 999px;
+        background: color-mix(in srgb, var(--accent) 12%, var(--panel));
+        color: var(--accent);
+        font-size: 0.78rem;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+      }
+      .guest-timer[data-urgent='true'] {
+        border-color: color-mix(in srgb, #edbb74 55%, var(--line));
+        background: color-mix(in srgb, #edbb74 14%, var(--panel));
+        color: #f3c47e;
       }
       .network::before,
       [data-phase='live'] #status::before,
@@ -248,70 +276,117 @@
         color: #efb78e;
       }
       body[data-share='screen'][data-phase='live'] main {
-        width: min(calc(100% - 2rem), 90rem);
-        margin-top: 1rem;
+        width: min(calc(100% - 2rem), 88rem);
+        margin: 1rem auto 1.5rem;
       }
       [data-phase='live'] .session {
-        gap: 0.75rem;
+        gap: 0.7rem;
       }
       [data-phase='live'] .session-copy {
         grid-template-columns: minmax(0, 1fr) auto;
         align-items: center;
+        padding: 0 0.15rem;
       }
       [data-phase='live'] .session-visual {
         display: none;
       }
       [data-phase='live'] h1 {
-        font-size: 1rem;
-        letter-spacing: 0;
+        font-size: 1.05rem;
+        letter-spacing: -0.01em;
       }
-      #screen {
-        display: block;
-        width: 100%;
-        max-height: 78vh;
-        object-fit: contain;
-        border: 1px solid var(--line);
-        border-radius: 8px;
-        background: #080b0a;
+      [data-phase='live'] #status {
+        padding: 0.25rem 0.7rem;
+        border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--line));
+        border-radius: 999px;
+        background: color-mix(in srgb, var(--accent) 10%, var(--panel));
+        color: #eff7f3;
+        font-size: 0.78rem;
+        font-weight: 600;
+      }
+      [data-phase='live'] #status::before {
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
       }
       .viewer {
         position: relative;
         min-width: 0;
+        overflow: hidden;
+        border: 1px solid color-mix(in srgb, var(--accent) 24%, var(--line));
+        border-radius: 12px;
+        background: #080b0a;
+        box-shadow:
+          0 22px 48px -28px rgb(0 0 0 / 0.82),
+          0 0 0 1px rgb(255 255 255 / 0.03) inset;
       }
       .viewer-tools {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 0.6rem;
-        margin-bottom: 0.45rem;
+        gap: 0.75rem;
+        padding: 0.6rem 0.9rem;
+        border-bottom: 1px solid var(--line);
+        background: linear-gradient(
+          180deg,
+          color-mix(in srgb, var(--panel) 92%, var(--accent) 8%),
+          var(--panel)
+        );
         color: var(--muted);
         font-size: 0.8125rem;
         font-variant-numeric: tabular-nums;
       }
-      .viewer-tools button {
-        min-height: 36px;
-        padding: 0.35rem 0.7rem;
-        border-color: var(--line);
-        background: var(--panel);
+      #resolution:not(:empty) {
+        padding: 0.18rem 0.6rem;
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        background: #101615;
         color: #eff7f3;
-        font-size: 0.8125rem;
+        font-size: 0.75rem;
+        font-weight: 600;
+      }
+      .viewer-tools button {
+        min-height: 30px;
+        padding: 0.3rem 0.75rem;
+        border: 1px solid #42785c;
+        border-radius: 6px;
+        background: #193428;
+        color: #eff7f3;
+        font-size: 0.78rem;
+        font-weight: 600;
+        cursor: pointer;
       }
       .viewer-tools button:hover {
         border-color: var(--accent);
+        background: color-mix(in srgb, #193428 75%, var(--accent) 25%);
+      }
+      #screen {
+        display: block;
+        width: 100%;
+        max-height: calc(100vh - 11.5rem);
+        padding: 0.65rem;
+        object-fit: contain;
+        border-radius: 8px;
+        background: #080b0a;
       }
       .viewer:fullscreen {
         display: flex;
         align-items: center;
+        justify-content: center;
+        border: 0;
+        border-radius: 0;
         background: #080b0a;
       }
       .viewer:fullscreen .viewer-tools {
         position: absolute;
-        inset: 0.65rem 0.85rem auto;
+        inset: 0.75rem 1rem auto;
         z-index: 1;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        background: color-mix(in srgb, var(--panel) 84%, transparent);
+        backdrop-filter: blur(8px);
       }
       .viewer:fullscreen #screen {
         max-height: 100vh;
-        border: 0;
+        padding: 0;
+        border-radius: 0;
       }
       @media (max-width: 420px) {
         form,
@@ -327,7 +402,10 @@
       <span class="brand"
         ><span class="brand-mark" aria-hidden="true"></span>Lanvory</span
       >
-      <span class="network">Local network</span>
+      <div class="header-meta">
+        <span id="session-timer" class="guest-timer" hidden></span>
+        <span class="network">Local network</span>
+      </div>
     </header>
     <main>
       <section class="session" aria-labelledby="title">

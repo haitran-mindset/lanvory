@@ -15,7 +15,31 @@
   const viewer = document.querySelector('#viewer');
   const resolution = document.querySelector('#resolution');
   const fullscreen = document.querySelector('#fullscreen');
+  const sessionTimer = document.querySelector('#session-timer');
   fullscreen.hidden = !document.fullscreenEnabled;
+  let timerHandle;
+
+  function startGuestTimer(remainingMs) {
+    if (!sessionTimer || typeof remainingMs !== 'number' || remainingMs <= 0)
+      return;
+    const expiresAt = Date.now() + remainingMs;
+    const render = () => {
+      const left = Math.max(0, Math.ceil((expiresAt - Date.now()) / 1000));
+      const h = Math.floor(left / 3600);
+      const m = Math.floor((left % 3600) / 60);
+      const s = left % 60;
+      sessionTimer.textContent =
+        h > 0
+          ? `Expires in ${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+          : `Expires in ${m}:${String(s).padStart(2, '0')}`;
+      sessionTimer.dataset.urgent = String(left <= 120);
+      sessionTimer.hidden = false;
+      if (left <= 0) clearInterval(timerHandle);
+    };
+    clearInterval(timerHandle);
+    render();
+    timerHandle = setInterval(render, 1000);
+  }
 
   screen.addEventListener('load', () => {
     const label = `${screen.naturalWidth} × ${screen.naturalHeight}`;
@@ -75,6 +99,7 @@
     if (!response.ok) return unavailable();
     const session = await response.json();
     document.body.dataset.share = session.kind;
+    startGuestTimer(session.remainingMs);
     if (session.kind === 'file') {
       title.textContent = 'File ready to download';
       status.textContent = '';
