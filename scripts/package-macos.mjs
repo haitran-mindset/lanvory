@@ -184,7 +184,8 @@ try {
     await chmod(path.join(notices, noticeFile), 0o644);
   }
 
-  const [bundleFolder] = await packager({
+  let bundleFolder;
+  const packagerOptions = {
     dir: content,
     name: 'Lanvory',
     icon: path.join(desktop, 'assets', 'icon.icns'),
@@ -218,7 +219,20 @@ try {
         optionsForFile: () => ({ hardenedRuntime: false, timestamp: 'none' }),
       } : {}),
     },
-  });
+  };
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      [bundleFolder] = await packager(packagerOptions);
+      break;
+    } catch (error) {
+      const message = `${error?.message || ''}\n${error?.stack || ''}`;
+      const transient = /618|jwt:expired|ECONNRESET|ETIMEDOUT|fetch failed|Response code 5\d\d/i.test(message);
+      if (!transient || attempt >= 4) throw error;
+      console.warn(`packager download hit transient error (attempt ${attempt}/4), retrying...`);
+      await rm(path.join(output, `Lanvory-darwin-${arch}`), { recursive: true, force: true });
+      await delay(attempt * 3000);
+    }
+  }
 
   const application = path.join(bundleFolder, 'Lanvory.app');
   await verifyArchitecture(path.join(application, 'Contents', 'MacOS', 'Lanvory'));
