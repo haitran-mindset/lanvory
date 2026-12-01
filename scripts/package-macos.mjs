@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { setTimeout as delay } from 'node:timers/promises';
 import { packager } from '@electron/packager';
 
 const exec = promisify(execFile);
@@ -259,7 +260,18 @@ try {
     await exec('/usr/bin/ditto', [application, path.join(imageRoot, 'Lanvory.app')]);
     await symlink('/Applications', path.join(imageRoot, 'Applications'));
     const image = path.join(output, `Lanvory-${desktopManifest.version}-${arch}.dmg`);
-    await exec('/usr/bin/hdiutil', ['create', '-srcfolder', imageRoot, '-volname', 'Lanvory', '-format', 'UDZO', image]);
+    for (let attempt = 1; ; attempt += 1) {
+      await rm(image, { force: true });
+      try {
+        await exec('/usr/bin/hdiutil', ['create', '-srcfolder', imageRoot, '-volname', 'Lanvory', '-format', 'UDZO', image]);
+        break;
+      } catch (error) {
+        const message = `${error?.stderr || ''}\n${error?.message || ''}`;
+        if (!/Resource busy/i.test(message) || attempt >= 5) throw error;
+        console.warn(`hdiutil create hit Resource busy (attempt ${attempt}/5), retrying...`);
+        await delay(attempt * 2000);
+      }
+    }
     if (identity !== '-') {
       await exec('/usr/bin/codesign', ['--sign', identity, '--timestamp', image]);
       await exec('/usr/bin/codesign', ['--verify', '--strict', image]);
