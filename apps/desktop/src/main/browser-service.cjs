@@ -13,15 +13,30 @@ const methods = new Set([
   'DELETE',
   'OPTIONS',
 ]);
-const forwarded = [
+const forwarded = new Set([
   'accept',
   'accept-language',
+  'authorization',
+  'cache-control',
   'content-type',
   'content-length',
-  'range',
-  'if-none-match',
   'if-modified-since',
-];
+  'if-none-match',
+  'pragma',
+  'range',
+  'rsc',
+  'user-agent',
+]);
+
+function shouldForwardHeader(name) {
+  return (
+    forwarded.has(name) ||
+    name.startsWith('next-') ||
+    (name.startsWith('x-') &&
+      !name.startsWith('x-forwarded-') &&
+      name !== 'x-real-ip')
+  );
+}
 const hopHeaders = new Set([
   'connection',
   'keep-alive',
@@ -71,9 +86,9 @@ function proxyService(req, res, target, origin) {
     return;
   }
   const headers = Object.fromEntries(
-    forwarded
-      .filter((name) => req.headers[name] !== undefined)
-      .map((name) => [name, req.headers[name]]),
+    Object.entries(req.headers).filter(
+      ([name, value]) => value !== undefined && shouldForwardHeader(name),
+    ),
   );
   const cookies = req.headers.cookie
     ?.split(';')
@@ -81,6 +96,9 @@ function proxyService(req, res, target, origin) {
     .filter((part) => !part.startsWith(`${accessCookie}=`));
   if (cookies?.length) headers.cookie = cookies.join('; ');
   if (req.headers.origin === origin) headers.origin = target.origin;
+  headers['x-forwarded-proto'] = 'http';
+  if (req.socket?.remoteAddress)
+    headers['x-forwarded-for'] = req.socket.remoteAddress;
   const upstream = http.request(
     {
       hostname: target.hostname,
@@ -131,11 +149,22 @@ function proxyService(req, res, target, origin) {
           return;
         }
       }
+      const isEventStream = String(response.headers['content-type'] ?? '')
+        .toLowerCase()
+        .includes('text/event-stream');
+      if (isEventStream) {
+        upstream.setTimeout(0);
+        res.socket?.setTimeout(0);
+        res.once('finish', () => {
+          if (!res.socket?.destroyed) res.socket?.setTimeout(10_000);
+        });
+      }
       res.writeHead(response.statusCode ?? 502);
+      if (isEventStream) res.flushHeaders?.();
       pipeline(response, res, () => {});
     },
   );
-  upstream.setTimeout(10_000, () => upstream.destroy());
+  upstream.setTimeout(60_000, () => upstream.destroy());
   upstream.on('error', () => {
     if (res.headersSent) res.destroy();
     else
@@ -155,4 +184,123 @@ function proxyService(req, res, target, origin) {
   pipeline(req, limit, upstream, () => {});
 }
 
-module.exports = { accessCookie, cookieKey, proxyService, serviceTarget };
+const wsRequestHeaders = [
+  'sec-websocket-key',
+  'sec-websocket-version',
+  'sec-websocket-protocol',
+  'sec-websocket-extensions',
+  'user-agent',
+];
+const wsResponseHeaders = [
+  'upgrade',
+  'connection',
+  'sec-websocket-accept',
+  'sec-websocket-protocol',
+  'sec-websocket-extensions',
+];
+
+function rejectUpgrade(socket, status, reason) {
+  if (!socket.destroyed) {
+    socket.end(`HTTP/1.1 ${status} ${reason}\r\nConnection: close\r\n\r\n`);
+    socket.destroy();
+  }
+}
+
+function proxyUpgrade(req, socket, head, target, origin) {
+  if (
+    req.method !== 'GET' ||
+    !req.url?.startsWith('/') ||
+    req.url.startsWith('//') ||
+    req.url.includes('\\') ||
+    String(req.headers.upgrade ?? '').toLowerCase() !== 'websocket'
+  ) {
+    rejectUpgrade(socket, 400, 'Bad Request');
+    return;
+  }
+  const headers = {
+    upgrade: 'websocket',
+    connection: 'Upgrade',
+  };
+  for (const name of wsRequestHeaders) {
+    if (req.headers[name] !== undefined) headers[name] = req.headers[name];
+  }
+  const cookies = req.headers.cookie
+    ?.split(';')
+    .map((part) => part.trim())
+    .filter((part) => !part.startsWith(`${accessCookie}=`));
+  if (cookies?.length) headers.cookie = cookies.join('; ');
+  if (req.headers.origin === origin) headers.origin = target.origin;
+  headers['x-forwarded-proto'] = 'http';
+  if (req.socket?.remoteAddress)
+    headers['x-forwarded-for'] = req.socket.remoteAddress;
+
+  let upgraded = false;
+  const upstream = http.request({
+    hostname: target.hostname,
+    port: target.port,
+    path: req.url,
+    method: 'GET',
+    headers,
+  });
+  upstream.setTimeout(10_000, () => upstream.destroy());
+  upstream.on('upgrade', (upstreamRes, upstreamSocket, upstreamHead) => {
+    upgraded = true;
+    upstream.setTimeout(0);
+    socket.setTimeout(0);
+    upstreamSocket.setTimeout(0);
+    socket.setNoDelay(true);
+    upstreamSocket.setNoDelay(true);
+    if (socket.destroyed) {
+      upstreamSocket.destroy();
+      return;
+    }
+    const lines = ['HTTP/1.1 101 Switching Protocols'];
+    for (const name of wsResponseHeaders) {
+      const value = upstreamRes.headers[name];
+      if (value === undefined) continue;
+      const values = Array.isArray(value) ? value : [value];
+      for (const item of values) {
+        lines.push(`${name}: ${String(item).replace(/[\r\n]+/g, ' ')}`);
+      }
+    }
+    socket.write(`${lines.join('\r\n')}\r\n\r\n`);
+    if (upstreamHead?.length) socket.write(upstreamHead);
+    if (head?.length) upstreamSocket.write(head);
+    socket.pipe(upstreamSocket);
+    upstreamSocket.pipe(socket);
+    const cleanup = () => {
+      if (!socket.destroyed) socket.destroy();
+      if (!upstreamSocket.destroyed) upstreamSocket.destroy();
+    };
+    socket.once('error', cleanup);
+    socket.once('close', cleanup);
+    upstreamSocket.once('error', cleanup);
+    upstreamSocket.once('close', cleanup);
+  });
+  upstream.on('response', (upstreamRes) => {
+    upstreamRes.resume();
+    rejectUpgrade(
+      socket,
+      upstreamRes.statusCode ?? 502,
+      String(upstreamRes.statusMessage || 'Bad Gateway').replace(/[\r\n]+/g, ' '),
+    );
+  });
+  upstream.on('error', () => {
+    if (!upgraded) rejectUpgrade(socket, 502, 'Bad Gateway');
+  });
+  socket.once('close', () => {
+    if (!upgraded) upstream.destroy();
+  });
+  socket.once('error', () => {
+    if (!upgraded) upstream.destroy();
+  });
+  upstream.end();
+}
+
+module.exports = {
+  accessCookie,
+  cookieKey,
+  proxyService,
+  proxyUpgrade,
+  serviceTarget,
+};

@@ -45,7 +45,10 @@ test('browser file access exposes only the selected file and closes on revoke', 
   assert.equal((await request('/')).status, 200);
   assert.equal((await request('/guest.js')).status, 200);
   assert.equal((await request('/session', 'wrong')).status, 403);
-  assert.equal((await request('/session')).status, 200);
+  const sessionRes = await request('/session');
+  assert.equal(sessionRes.status, 200);
+  const sessionInfo = await sessionRes.json();
+  assert.equal(sessionInfo.size, 'selected content'.length);
   assert.equal(
     (
       await request('/session', secret, {
@@ -271,4 +274,172 @@ test('registered service opens only after guest approval and stops on revocation
   );
   access.decide(session.id, viewer.id, false);
   assert.equal((await request('/', '', auth)).status, 403);
+});
+
+test('registered service proxies WebSocket upgrades for approved guests and closes on revocation', async (t) => {
+  const service = http.createServer((_req, res) => res.end('ok'));
+  service.on('upgrade', (req, socket) => {
+    assert.equal(req.headers.origin, `http://127.0.0.1:${service.address().port}`);
+    assert.ok(!req.headers.cookie?.includes('lanvory_browser_access'));
+    socket.write(
+      'HTTP/1.1 101 Switching Protocols\r\n' +
+        'Upgrade: websocket\r\n' +
+        'Connection: Upgrade\r\n' +
+        'Sec-WebSocket-Accept: test-accept\r\n\r\n',
+    );
+    socket.on('data', (chunk) => socket.write(chunk));
+  });
+  await new Promise((resolve) => service.listen(0, '127.0.0.1', resolve));
+  t.after(() => service.close());
+
+  const access = localAccess(t, 'listening', {
+    readService: async () => `127.0.0.1:${service.address().port}`,
+  });
+  const session = await access.start('service', 'ws-app', () => true);
+  const request = guest(session);
+  const origin = new URL(session.url);
+
+  const denied = await new Promise((resolve) => {
+    const req = http.request({
+      hostname: origin.hostname,
+      port: origin.port,
+      path: '/ws',
+      headers: {
+        Connection: 'Upgrade',
+        Upgrade: 'websocket',
+        'Sec-WebSocket-Key': 'dGhlIHNhbXBsZSBub25jZQ==',
+        'Sec-WebSocket-Version': '13',
+        Origin: origin.origin,
+      },
+    });
+    req.on('response', (res) => resolve(res.statusCode));
+    req.end();
+  });
+  assert.equal(denied, 403);
+
+  const viewer = await (
+    await request('/_lanvory/join', undefined, {
+      method: 'POST',
+      body: new URLSearchParams({ name: 'Lan' }),
+    })
+  ).json();
+  access.decide(session.id, viewer.id, true);
+  const open = await request('/_lanvory/open', viewer.key, { method: 'POST' });
+  const cookie = open.headers.get('set-cookie').split(';')[0];
+
+  const { wsSocket, closed } = await new Promise((resolve, reject) => {
+    const req = http.request({
+      hostname: origin.hostname,
+      port: origin.port,
+      path: '/ws',
+      headers: {
+        Connection: 'Upgrade',
+        Upgrade: 'websocket',
+        'Sec-WebSocket-Key': 'dGhlIHNhbXBsZSBub25jZQ==',
+        'Sec-WebSocket-Version': '13',
+        Origin: origin.origin,
+        Cookie: `${cookie}; app=1`,
+      },
+    });
+    req.on('upgrade', (res, socket) => {
+      assert.equal(res.statusCode, 101);
+      assert.equal(res.headers['sec-websocket-accept'], 'test-accept');
+      const closedPromise = new Promise((done) => socket.once('close', done));
+      resolve({ wsSocket: socket, closed: closedPromise });
+    });
+    req.on('response', (res) => reject(new Error(`Unexpected ${res.statusCode}`)));
+    req.on('error', reject);
+    req.end();
+  });
+
+  const echoed = await new Promise((resolve) => {
+    wsSocket.once('data', (chunk) => resolve(chunk.toString('utf8')));
+    wsSocket.write('ping');
+  });
+  assert.equal(echoed, 'ping');
+
+  access.decide(session.id, viewer.id, false);
+  await closed;
+});
+
+test('registered service forwards app auth/CSRF/proxy headers and streams SSE', async (t) => {
+  let activeStream;
+  const service = http.createServer((req, res) => {
+    if (req.url === '/headers') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          authorization: req.headers.authorization,
+          csrf: req.headers['x-csrf-token'],
+          requestedWith: req.headers['x-requested-with'],
+          nextAction: req.headers['next-action'],
+          rsc: req.headers.rsc,
+          forwardedHost: req.headers['x-forwarded-host'] ?? null,
+          forwardedProto: req.headers['x-forwarded-proto'],
+          forwardedFor: req.headers['x-forwarded-for'],
+        }),
+      );
+      return;
+    }
+    if (req.url === '/events') {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });
+      res.write('data: hello\n\n');
+      activeStream = res;
+      return;
+    }
+    res.writeHead(404).end();
+  });
+  await new Promise((resolve) => service.listen(0, '127.0.0.1', resolve));
+  t.after(() => {
+    activeStream?.destroy();
+    service.close();
+  });
+
+  const access = localAccess(t, 'listening', {
+    readService: async () => `127.0.0.1:${service.address().port}`,
+  });
+  const session = await access.start('service', 'sse-app', () => true);
+  const request = guest(session);
+  const origin = new URL(session.url);
+  const viewer = await (
+    await request('/_lanvory/join', undefined, {
+      method: 'POST',
+      body: new URLSearchParams({ name: 'An' }),
+    })
+  ).json();
+  access.decide(session.id, viewer.id, true);
+  const open = await request('/_lanvory/open', viewer.key, { method: 'POST' });
+  const cookie = open.headers.get('set-cookie').split(';')[0];
+
+  const headersRes = await request('/headers', '', {
+    headers: {
+      Cookie: cookie,
+      Authorization: 'Bearer app-secret',
+      'X-CSRF-Token': 'csrf-123',
+      'X-Requested-With': 'XMLHttpRequest',
+      'Next-Action': 'action-hash',
+      RSC: '1',
+    },
+  });
+  assert.equal(headersRes.status, 200);
+  const forwarded = await headersRes.json();
+  assert.equal(forwarded.authorization, 'Bearer app-secret');
+  assert.equal(forwarded.csrf, 'csrf-123');
+  assert.equal(forwarded.requestedWith, 'XMLHttpRequest');
+  assert.equal(forwarded.nextAction, 'action-hash');
+  assert.equal(forwarded.rsc, '1');
+  assert.equal(forwarded.forwardedHost, null);
+  assert.equal(forwarded.forwardedProto, 'http');
+  assert.equal(forwarded.forwardedFor, '127.0.0.1');
+
+  const sseRes = await request('/events', '', { headers: { Cookie: cookie } });
+  assert.equal(sseRes.status, 200);
+  const reader = sseRes.body.getReader();
+  const first = await reader.read();
+  assert.equal(
+    new TextDecoder().decode(first.value),
+    'data: hello\n\n',
+  );
+  access.decide(session.id, viewer.id, false);
+  await assert.rejects(() => reader.read());
 });

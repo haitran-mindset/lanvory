@@ -9,6 +9,7 @@ const {
   accessCookie,
   cookieKey,
   proxyService,
+  proxyUpgrade,
   serviceTarget,
 } = require('./browser-service.cjs');
 const { pipeline } = require('node:stream/promises');
@@ -112,6 +113,7 @@ function createBrowserAccess({
     const operation = generation;
     const filePath = kind === 'file' ? input : undefined;
     let file;
+    let fileSize;
     let target;
     let session;
     try {
@@ -127,7 +129,9 @@ function createBrowserAccess({
             filePath,
             constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
           );
-          if (!(await file.stat()).isFile()) throw new Error();
+          const info = await file.stat();
+          if (!info.isFile()) throw new Error();
+          fileSize = info.size;
         } catch {
           throw new Error('Choose a regular file that Lanvory can read.');
         }
@@ -147,6 +151,7 @@ function createBrowserAccess({
         secret: token(),
         kind,
         file,
+        size: fileSize,
         target,
         name: filePath
           ? path.basename(filePath)
@@ -163,7 +168,7 @@ function createBrowserAccess({
         frameSequence: 0,
       };
       const server = http.createServer(
-        { requestTimeout: 10_000, headersTimeout: 5_000, maxHeaderSize: 8192 },
+        { requestTimeout: 60_000, headersTimeout: 5_000, maxHeaderSize: 8192 },
         (req, res) =>
           void handle(session, req, res).catch(() => {
             if (!res.headersSent) res.writeHead(400);
@@ -171,12 +176,15 @@ function createBrowserAccess({
           }),
       );
       session.server = server;
-      server.maxConnections = 32;
+      server.maxConnections = 128;
       server.setTimeout(10_000, (socket) => socket.destroy());
       server.on('connection', (socket) => {
         session.sockets.add(socket);
         socket.once('close', () => session.sockets.delete(socket));
       });
+      server.on('upgrade', (req, socket, head) =>
+        handleUpgrade(session, req, socket, head),
+      );
       await new Promise((resolve, reject) => {
         server.once('error', reject);
         server.listen(0, address, resolve);
@@ -241,6 +249,40 @@ function createBrowserAccess({
       session.frame = undefined;
   }
 
+  function isAllowedRequest(session, req) {
+    return (
+      session === active &&
+      Date.now() < session.expiresAt &&
+      req.headers.host === session.origin?.slice(7) &&
+      isIPv4(req.socket.remoteAddress) &&
+      session.scope.check(req.socket.remoteAddress, 'ipv4') &&
+      (!req.headers.origin || req.headers.origin === session.origin)
+    );
+  }
+
+  function handleUpgrade(session, req, socket, head) {
+    if (
+      !session.target ||
+      !req.url ||
+      req.url.startsWith('/_lanvory/') ||
+      !isAllowedRequest(session, req) ||
+      req.headers['sec-fetch-site'] === 'cross-site'
+    ) {
+      socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+    const viewer = session.viewers.get(cookieKey(req));
+    if (viewer?.state !== 'approved') {
+      socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+    viewer.responses.add(socket);
+    socket.once('close', () => viewer.responses.delete(socket));
+    proxyUpgrade(req, socket, head, session.target, session.origin);
+  }
+
   async function handle(session, req, res) {
     const reply = (code, data) => {
       res.writeHead(code, {
@@ -255,15 +297,7 @@ function createBrowserAccess({
       'Content-Security-Policy',
       "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src blob:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
     );
-    if (
-      session !== active ||
-      Date.now() >= session.expiresAt ||
-      req.headers.host !== session.origin?.slice(7) ||
-      !isIPv4(req.socket.remoteAddress) ||
-      !session.scope.check(req.socket.remoteAddress, 'ipv4') ||
-      (req.headers.origin && req.headers.origin !== session.origin)
-    )
-      return reply(403, {});
+    if (!isAllowedRequest(session, req)) return reply(403, {});
     const route =
       session.target && req.url.startsWith('/_lanvory')
         ? req.url.slice('/_lanvory'.length)
@@ -300,6 +334,7 @@ function createBrowserAccess({
         kind: session.kind,
         name: session.name,
         remainingMs: session.expiresAt - Date.now(),
+        ...(session.kind === 'file' ? { size: session.size } : {}),
       });
     }
     if (
@@ -344,7 +379,12 @@ function createBrowserAccess({
           yield buffer.subarray(0, bytesRead);
         }
       }
-      await pipeline(contents(), res);
+      res.socket?.setTimeout(0);
+      try {
+        await pipeline(contents(), res);
+      } finally {
+        if (!res.socket?.destroyed) res.socket?.setTimeout(10_000);
+      }
       session.completed++;
       return;
     }

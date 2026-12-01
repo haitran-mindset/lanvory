@@ -94,6 +94,36 @@
     });
   }
 
+  function formatBytes(bytes) {
+    if (typeof bytes !== 'number' || !Number.isFinite(bytes) || bytes < 0)
+      return '';
+    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+    let value = bytes;
+    let index = 0;
+    while (value >= 1024 && index < units.length - 1) {
+      value /= 1024;
+      index++;
+    }
+    return `${index === 0 ? value : value.toFixed(value >= 100 ? 0 : value >= 10 ? 1 : 2)} ${units[index]}`;
+  }
+
+  function scheduleFileExpiry(remainingMs) {
+    setTimeout(async () => {
+      try {
+        const refreshed = await request('/session', linkKey);
+        if (refreshed.ok) {
+          const next = await refreshed.json();
+          if (next.remainingMs > 500) {
+            startGuestTimer(next.remainingMs);
+            scheduleFileExpiry(next.remainingMs);
+            return;
+          }
+        }
+      } catch {}
+      unavailable();
+    }, Math.max(0, remainingMs));
+  }
+
   async function openSession() {
     const response = await request('/session', linkKey);
     if (!response.ok) return unavailable();
@@ -103,10 +133,13 @@
     if (session.kind === 'file') {
       title.textContent = 'File ready to download';
       status.textContent = '';
-      fileName.textContent = session.name;
+      const formattedSize = formatBytes(session.size);
+      fileName.textContent = formattedSize
+        ? `${session.name} · ${formattedSize}`
+        : session.name;
       download.elements.namedItem('key').value = linkKey;
       download.hidden = false;
-      setTimeout(() => unavailable(), Math.max(0, session.remainingMs));
+      scheduleFileExpiry(session.remainingMs);
     } else {
       title.textContent =
         session.kind === 'service' ? `Open ${session.name}` : 'Shared screen';
