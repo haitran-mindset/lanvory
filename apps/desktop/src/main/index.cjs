@@ -338,7 +338,7 @@ if (!app.requestSingleInstanceLock()) {
     let screenCommands = 0;
     ipcMain.handle('lanvory:screen-signaling', (event, action, command) => {
       assertTrustedFrame(event);
-      if (!screenPreview || !['pending', 'send', 'decide', 'stop', 'view'].includes(action)) return null;
+      if (!screenPreview || !['pending', 'send', 'decide', 'stop', 'view', 'native-start', 'native-stop'].includes(action)) return null;
       if (action === 'send' && command?.signal?.action === 'frame') return screenSender.request(action, command);
       if (action === 'view') return screenViewer.request(action, command).then((reply) => {
         screenViewerWindow.update(command?.id, reply);

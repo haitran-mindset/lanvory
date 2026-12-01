@@ -34,6 +34,16 @@ import (
 
 var buildVersion = "development"
 
+type renameStatusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (r *renameStatusRecorder) WriteHeader(code int) {
+	r.status = code
+	r.ResponseWriter.WriteHeader(code)
+}
+
 func main() {
 	name := flag.String("peer-interface", "", "approved adapter for the experimental peer TLS listener")
 	address := flag.String("peer-bind", "", "exact IPv4:port for the experimental peer TLS listener")
@@ -130,6 +140,20 @@ func run(peerInterface string, peerBind netip.AddrPort, advertise, enableQUIC, e
 	handler = local.WithMountsWithNearby(handler, mountReg, device, dir, key, nearbyMgr)
 	handler = local.WithNearby(handler, nearbyMgr, lan.ensureP2PPort, device, dir, key, pairs)
 	handler = local.WithActivity(handler, meter, device, dir, key, nearbyMgr.HasEndpoint)
+	baseHandler := handler
+	handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == "/v1/settings/device-name" {
+			rec := &renameStatusRecorder{ResponseWriter: w, status: http.StatusOK}
+			baseHandler.ServeHTTP(rec, r)
+			if rec.status == http.StatusOK {
+				if name := r.URL.Query().Get("name"); name != "" {
+					go lan.rename(name)
+				}
+			}
+			return
+		}
+		baseHandler.ServeHTTP(w, r)
+	})
 	server := &http.Server{
 		Handler:           handler,
 		ReadHeaderTimeout: 2 * time.Second,

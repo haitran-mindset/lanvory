@@ -38,6 +38,16 @@ type nearbyPairRequest struct {
 	Fingerprint string `json:"fingerprint"`
 }
 
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (r *statusRecorder) WriteHeader(code int) {
+	r.status = code
+	r.ResponseWriter.WriteHeader(code)
+}
+
 // WithNearby mounts Nearby Discovery (BLE + Wi-Fi P2P) endpoints.
 func WithNearby(
 	next http.Handler,
@@ -56,6 +66,16 @@ func WithNearby(
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == nearbyRoute || strings.HasPrefix(r.URL.Path, nearbyRoute+"/") {
 			mux.ServeHTTP(w, r)
+			return
+		}
+		if r.Method == http.MethodPost && r.URL.Path == deviceNameRoute {
+			rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+			next.ServeHTTP(rec, r)
+			if rec.status == http.StatusOK {
+				if name := r.URL.Query().Get("name"); name != "" {
+					mgr.SetDeviceName(name)
+				}
+			}
 			return
 		}
 		next.ServeHTTP(w, r)

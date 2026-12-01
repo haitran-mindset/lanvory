@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { Services } from '../features/services/services';
 import { Sharing, type PeerRoute } from '../features/sharing/sharing';
 import { ScreenPreview } from '../features/screen-sharing/screen-preview';
-import { readPairedNames } from '../services/paired-names';
+import { readPairedNames, writePairedNames } from '../services/paired-names';
 import type { PairingTarget } from '../features/devices/nearby';
 import { SettingsPanel, type TextSize, type Theme, type Density } from '../features/settings/settings';
 import { NetworkPanel } from '../features/network/network';
@@ -219,6 +219,13 @@ function AppContent({
   function rememberRoute(peer: PeerRoute) {
     if (!identity) return;
     const owner = identity.id;
+    const label = peer.label?.trim().slice(0, 64);
+    if (label) {
+      const existingNames = readPairedNames(owner);
+      if (!existingNames[peer.fingerprint]) {
+        writePairedNames(owner, { ...existingNames, [peer.fingerprint]: label });
+      }
+    }
     setRouteState((previous) => {
       const routes = previous?.owner === owner ? previous.routes : savedRoutes;
       const existing = routes[peer.fingerprint];
@@ -481,6 +488,41 @@ function AppContent({
     setScanRevision((value) => value + 1);
   }
 
+  async function renameDevice(name: string) {
+    const result = identitySchema.safeParse(await window.lanvory.renameDevice(name).catch(() => null));
+    if (!result.success) return false;
+    identityRevision.current++;
+    setResponse({ device: result.data });
+    return true;
+  }
+
+  const onboardingDialog = useRef<HTMLDialogElement>(null);
+  const [onboardingName, setOnboardingName] = useState('');
+  const [onboardingSaving, setOnboardingSaving] = useState(false);
+
+  useEffect(() => {
+    if (!identity) return;
+    const key = `lanvory.device-named.${identity.id}`;
+    try {
+      if (localStorage.getItem(key) === '1') return;
+    } catch {
+      return;
+    }
+    setOnboardingName(identity.name);
+    if (!onboardingDialog.current?.open) {
+      onboardingDialog.current?.showModal();
+    }
+  }, [identity]);
+
+  function finishOnboarding() {
+    if (identity) {
+      try {
+        localStorage.setItem(`lanvory.device-named.${identity.id}`, '1');
+      } catch {}
+    }
+    onboardingDialog.current?.close();
+  }
+
   return (
     <Workspace page={page} status={status} online={Boolean(identity)} lanActive={Boolean(identity) && lanActive}
       bleActive={Boolean(identity) && bleState.active}
@@ -492,17 +534,12 @@ function AppContent({
       screenSessionActive={screenSessionActive}
     >
         {page === 'Settings' ? (
-          <SettingsPanel ownerId={identity?.id} fingerprint={identity?.fingerprint} reducedMotion={reducedMotion} onReducedMotionChange={changeReducedMotion} density={density} onDensityChange={changeDensity} theme={theme} onThemeChange={changeTheme} textSize={textSize} onTextSizeChange={changeTextSize} name={identity?.name} protocolVersion={identity?.protocolVersion} daemonVersion={identity?.daemonVersion} onRename={async (name) => {
-            const result = identitySchema.safeParse(await window.lanvory.renameDevice(name).catch(() => null));
-            if (!result.success) return false;
-            identityRevision.current++;
-            setResponse({ device: result.data });
-            return true;
-          }} />
+          <SettingsPanel ownerId={identity?.id} fingerprint={identity?.fingerprint} reducedMotion={reducedMotion} onReducedMotionChange={changeReducedMotion} density={density} onDensityChange={changeDensity} theme={theme} onThemeChange={changeTheme} textSize={textSize} onTextSizeChange={changeTextSize} name={identity?.name} protocolVersion={identity?.protocolVersion} daemonVersion={identity?.daemonVersion} onRename={renameDevice} />
         ) : page === 'Activity & Insights' ? <Suspense fallback={<p role='status'>Loading activity…</p>}><ActivityInsights key={identity?.id} active={windowVisible && Boolean(identity)} routes={peerRoutes} names={identity ? readPairedNames(identity.id) : {}} /></Suspense> : page === 'Network' ? <NetworkPanel visible={windowVisible} deviceName={identity?.name} routes={peerRoutes} onRoute={rememberRoute} /> : page === 'Sync' ? <SyncPanel visible={windowVisible} ownerId={identity?.id} routes={peerRoutes} onRoute={rememberRoute} screenSessionActive={screenSessionActive} /> : page === 'Live Resources' ? <MountsPanel visible={windowVisible} ownerId={identity?.id} routes={peerRoutes} onRoute={rememberRoute} /> : page === 'Services' ? <Services key={identity?.id} ownerId={identity?.id} visible={windowVisible} routes={peerRoutes} onPair={findDeviceToPair} onRoute={rememberRoute} /> : page === 'Sharing' || page === 'Screen Sharing' || page === 'Browser Access' ? null : (
           <DevicesPage incomingPairingEnabled={listener?.pairing === true} response={response} retrying={retrying} visible={windowVisible} scanRevision={scanRevision}
             nearbyCount={nearbyCount} counts={counts} trustRevision={trustRevision} pairingTarget={pairingTarget} routes={peerRoutes}
             onDiscover={discover} onShare={() => navigate('Sharing')} onServices={() => navigate('Services')} onNetwork={() => navigate('Network')} onRetry={() => void retry()}
+            onRename={renameDevice}
             onCount={setNearbyCount} onSelectPeer={(target) => setPairingTarget(({ revision }) => ({ revision: revision + 1, target }))}
             onClearTarget={() => setPairingTarget(({ revision }) => ({ revision: revision + 1 }))}
             onPaired={rememberRoute}
@@ -547,6 +584,54 @@ function AppContent({
             { id: 'act-theme', category: 'Appearance', label: `Switch theme (current: ${theme})`, run: () => { void changeTheme(theme === 'dark' ? 'light' : 'dark'); } },
           ] satisfies PaletteCommand[]}
         />
+        <dialog
+          ref={onboardingDialog}
+          className="pairing-dialog my-device-dialog"
+          aria-labelledby="device-onboarding-title"
+          onCancel={(event) => {
+            event.preventDefault();
+            finishOnboarding();
+          }}
+        >
+          <div className="pairing-card-heading">
+            <h3 id="device-onboarding-title">Name your device</h3>
+          </div>
+          <p>Other devices scanning nearby will see this name before pairing. You can change it anytime from Devices or Settings.</p>
+          <form
+            className="trust-form"
+            onSubmit={async (event) => {
+              event.preventDefault();
+              const trimmed = onboardingName.trim();
+              if (!trimmed) return;
+              setOnboardingSaving(true);
+              if (trimmed !== identity?.name) {
+                await renameDevice(trimmed);
+              }
+              setOnboardingSaving(false);
+              finishOnboarding();
+            }}
+          >
+            <label>
+              Device name
+              <input
+                name="onboardingDeviceName"
+                maxLength={64}
+                required
+                autoFocus
+                value={onboardingName}
+                onChange={(event) => setOnboardingName(event.target.value)}
+              />
+            </label>
+            <div className="pairing-actions">
+              <button type="button" className="refresh" onClick={finishOnboarding}>
+                Use default
+              </button>
+              <button type="submit" className="primary" disabled={onboardingSaving || !onboardingName.trim()}>
+                {onboardingSaving ? 'Saving…' : 'Save name'}
+              </button>
+            </div>
+          </form>
+        </dialog>
     </Workspace>
   );
 }

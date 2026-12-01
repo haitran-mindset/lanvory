@@ -484,7 +484,7 @@ async function verify() {
   if (externalMode) {
     await eventually(() => evaluate(`
       [...document.querySelectorAll('[aria-labelledby=transfer-history-heading] li')].some(row =>
-        row.textContent.includes('stored-transfer.txt') && row.textContent.includes('From DEVICE-AAAAA')
+        row.textContent.includes('stored-transfer.txt') && row.textContent.includes('From Peer (aaaaaa)')
         && row.textContent.includes('Incoming · Completed · 23 B / 23 B'))
     `), 'persisted history reached Sharing after daemon restart');
     assert.equal(await evaluate(`!!document.querySelector('[aria-labelledby=active-transfers-heading]')`), false,
@@ -630,7 +630,7 @@ async function verify() {
   const remainingMs = Date.parse(inboxGrant?.expiresAt) - Date.now();
   assert.ok(remainingMs > 3500000 && remainingMs <= 3600000, 'one-hour expiry reached the daemon');
   await eventually(() => clickInbox('Block requests'), 'revoke inbox access control');
-  await eventually(() => evaluate(`document.querySelector('[aria-labelledby=inbox-access-heading]').textContent.includes('File requests from DEVICE-AAAAA are blocked.')`), 'inbox access revoked');
+  await eventually(() => evaluate(`document.querySelector('[aria-labelledby=inbox-access-heading]').textContent.includes('File requests from Peer (aaaaaa) are blocked.')`), 'inbox access revoked');
   let openedFolder;
   const openPath = shell.openPath;
   shell.openPath = async (folder) => { openedFolder = folder; return ''; };
@@ -651,7 +651,7 @@ async function verify() {
     (() => {
       const form = document.querySelector('.services-connection')?.closest('form');
       return form && new FormData(form).get('fingerprint') === '${testPeer}'
-        && form.querySelector('[data-field=fingerprint]').textContent.includes('DEVICE-AAAAA');
+        && form.querySelector('[data-field=fingerprint]').textContent.includes('Peer (aaaaaa)');
     })();
   `), 'Services preselected the only paired device');
   const bridgeID = 'smoke-bridge';
@@ -671,7 +671,7 @@ async function verify() {
   const serviceState = (command) => JSON.parse(execFileSync(path.join(bin, 'lanvory'), command, { encoding: 'utf8' }));
   const registered = () => serviceState(['services', 'list']).some((item) => item.id === bridgeID && item.target === target);
   await eventually(registered, 'registered loopback service');
-  await selectOption('[aria-labelledby=services-heading] .sharing-item [data-field=fingerprint]', `DEVICE-${testPeer.slice(0, 5).toUpperCase()}`);
+  await selectOption('[aria-labelledby=services-heading] .sharing-item [data-field=fingerprint]', `Peer (${testPeer.slice(0, 6).toLowerCase()})`);
   await selectOption('[aria-labelledby=services-heading] .sharing-item [data-field=duration]', '24 hours');
   await evaluate(`document.querySelector('[aria-labelledby=services-heading] .sharing-item form').requestSubmit()`);
   const findBridgeGrant = () => serviceState(['permissions', 'list']).find((grant) =>

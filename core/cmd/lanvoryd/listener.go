@@ -5,13 +5,14 @@ package main
 import (
 	"context"
 	"crypto/ed25519"
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"net/netip"
 	"os"
+	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"lanvory.local/core/internal/bridge"
 	"lanvory.local/core/internal/clipboard"
@@ -40,12 +41,34 @@ type lanListener struct {
 	syncMgr       *syncengine.Manager
 	mountReg      *mount.Registry
 
-	mu        sync.Mutex
-	current   local.ListenerStatus
-	done      chan struct{}
-	cancel    context.CancelFunc
-	p2pPort   int
-	p2pCancel context.CancelFunc
+	mu            sync.Mutex
+	current       local.ListenerStatus
+	done          chan struct{}
+	cancel        context.CancelFunc
+	p2pPort       int
+	p2pCancel     context.CancelFunc
+	tcp           *peer.Listener
+	udp           *peer.QUICListener
+	listenCtx     context.Context
+	advCancel     context.CancelFunc
+	advDone       chan struct{}
+	lastAdvertise bool
+}
+
+func serviceLabel(name string) string {
+	s := strings.TrimSpace(name)
+	for len(s) > 63 {
+		_, size := utf8.DecodeLastRuneInString(s)
+		if size <= 0 {
+			break
+		}
+		s = s[:len(s)-size]
+	}
+	s = strings.TrimSpace(s)
+	if !discovery.ValidServiceName(s) {
+		return "Lanvory Device"
+	}
+	return s
 }
 
 func (l *lanListener) status() local.ListenerStatus {
@@ -89,11 +112,10 @@ func (l *lanListener) start(adapter string, bind netip.AddrPort, advertise, enab
 		if !discovery.CanPublish {
 			return errors.New("LAN discovery publication is unavailable in this build")
 		}
-		var random [8]byte
-		if _, err := rand.Read(random[:]); err != nil {
-			return fmt.Errorf("create Bonjour service label: %w", err)
+		if profile, err := storage.LoadProfile(l.dir, l.device.ID, l.device.Name); err == nil {
+			l.device.Name = profile.Name
 		}
-		label = fmt.Sprintf("Lanvory %x", random)
+		label = serviceLabel(l.device.Name)
 	}
 	inventory := func() ([]networking.Interface, error) {
 		approvals, err := storage.InterfaceApprovals(l.dir)
@@ -152,9 +174,11 @@ func (l *lanListener) start(adapter string, bind netip.AddrPort, advertise, enab
 		})
 	}
 	address := netip.MustParseAddrPort(tcp.Addr().String())
+	var udp *peer.QUICListener
 	var udpDone chan struct{}
 	if enableQUIC {
-		udp, err := peer.ListenQUIC(ctx, adapter, address, l.key, inventory, trusted, l.receiver, lookup)
+		var err error
+		udp, err = peer.ListenQUIC(ctx, adapter, address, l.key, inventory, trusted, l.receiver, lookup)
 		if err != nil {
 			cancel()
 			tcp.Close()
@@ -183,13 +207,7 @@ func (l *lanListener) start(adapter string, bind netip.AddrPort, advertise, enab
 		udpDone = make(chan struct{})
 		go func() {
 			defer close(udpDone)
-			var err error
-			if advertise {
-				err = udp.ServeAdvertised(ctx, label, func() { fmt.Fprintln(os.Stderr, "lanvoryd: Bonjour UDP publication confirmed") })
-			} else {
-				err = udp.Serve(ctx)
-			}
-			if err != nil {
+			if err := udp.Serve(ctx); err != nil {
 				fmt.Fprintln(os.Stderr, "lanvoryd: QUIC listener stopped:", err)
 			}
 		}()
@@ -199,24 +217,93 @@ func (l *lanListener) start(adapter string, bind netip.AddrPort, advertise, enab
 	l.current = local.ListenerStatus{State: "listening", Adapter: adapter, Endpoint: address.String(), Pairing: enablePairing, ServiceName: label}
 	l.done = done
 	l.cancel = cancel
+	l.tcp = tcp
+	l.udp = udp
+	l.listenCtx = ctx
+	l.lastAdvertise = advertise
+	var advDone chan struct{}
+	if advertise {
+		advDone = l.startPublicationLocked(label)
+	}
 	go func() {
 		defer close(done)
-		var err error
-		if advertise {
-			err = tcp.ServeAdvertised(ctx, label, func() { fmt.Fprintln(os.Stderr, "lanvoryd: Bonjour TCP publication confirmed") })
-		} else {
-			err = tcp.Serve(ctx)
+		if err := tcp.Serve(ctx); err != nil {
+			fmt.Fprintln(os.Stderr, "lanvoryd: peer listener stopped:", err)
 		}
 		cancel()
 		if udpDone != nil {
 			<-udpDone
 		}
-		if err != nil {
-			fmt.Fprintln(os.Stderr, "lanvoryd: peer listener or publication stopped:", err)
+		if advDone != nil {
+			<-advDone
 		}
 	}()
 	fmt.Fprintf(os.Stderr, "lanvoryd: experimental TLS listener started on port %d\n", address.Port())
 	return nil
+}
+
+func (l *lanListener) startPublicationLocked(label string) chan struct{} {
+	if l.listenCtx == nil || l.tcp == nil {
+		return nil
+	}
+	advCtx, advCancel := context.WithCancel(l.listenCtx)
+	advDone := make(chan struct{})
+	l.advCancel = advCancel
+	l.advDone = advDone
+	tcp := l.tcp
+	udp := l.udp
+	go func() {
+		defer close(advDone)
+		var wg sync.WaitGroup
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if err := tcp.Publish(advCtx, label, func() { fmt.Fprintln(os.Stderr, "lanvoryd: Bonjour TCP publication confirmed") }); err != nil && advCtx.Err() == nil {
+				fmt.Fprintln(os.Stderr, "lanvoryd: Bonjour TCP publication stopped:", err)
+			}
+		}()
+		if udp != nil {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				if err := udp.Publish(advCtx, label, func() { fmt.Fprintln(os.Stderr, "lanvoryd: Bonjour UDP publication confirmed") }); err != nil && advCtx.Err() == nil {
+					fmt.Fprintln(os.Stderr, "lanvoryd: Bonjour UDP publication stopped:", err)
+				}
+			}()
+		}
+		wg.Wait()
+	}()
+	return advDone
+}
+
+func (l *lanListener) rename(name string) {
+	l.mu.Lock()
+	l.device.Name = name
+	shouldRepublish := l.current.State == "listening" && l.lastAdvertise && l.listenCtx != nil
+	newLabel := serviceLabel(name)
+	if !shouldRepublish || l.current.ServiceName == newLabel {
+		l.mu.Unlock()
+		return
+	}
+	prevCancel := l.advCancel
+	prevDone := l.advDone
+	l.advCancel = nil
+	l.advDone = nil
+	l.current.ServiceName = newLabel
+	l.mu.Unlock()
+
+	if prevCancel != nil {
+		prevCancel()
+	}
+	if prevDone != nil {
+		<-prevDone
+	}
+
+	l.mu.Lock()
+	if l.current.State == "listening" && l.lastAdvertise && l.listenCtx != nil && l.current.ServiceName == newLabel {
+		l.startPublicationLocked(newLabel)
+	}
+	l.mu.Unlock()
 }
 
 func (l *lanListener) ensureP2PPort() int {

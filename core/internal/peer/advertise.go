@@ -9,6 +9,22 @@ import (
 	"lanvory.local/core/internal/discovery"
 )
 
+func (l *Listener) Publish(ctx context.Context, label string, ready func()) error {
+	if !l.currentScope(netip.Addr{}) {
+		return errors.New("peer listener scope is no longer approved")
+	}
+	port := netip.MustParseAddrPort(l.Addr().String()).Port()
+	return discovery.Publish(ctx, l.index, label, port, "tcp", ready)
+}
+
+func (l *QUICListener) Publish(ctx context.Context, label string, ready func()) error {
+	if !l.refresh() {
+		return ErrPeerScope
+	}
+	port := l.socket.LocalAddr().(*net.UDPAddr).AddrPort().Port()
+	return discovery.Publish(ctx, l.index, label, port, "udp", ready)
+}
+
 // ServeAdvertised ties the Bonjour registration to the peer socket lifetime.
 func (l *Listener) ServeAdvertised(ctx context.Context, label string, ready func()) error {
 	if !l.currentScope(netip.Addr{}) {

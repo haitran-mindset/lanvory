@@ -17,7 +17,7 @@ export const features = [
       'Share a window or display directly with a paired Mac over LAN or Bluetooth + Wi-Fi P2P, with hardware-accelerated H.264 and lossless still frames.',
     highlights: [
       'Auto, Code & Text (sharp PNG), and 60 FPS Motion modes',
-      'Hardware-accelerated H.264 with automatic JPEG/PNG fallback',
+      'Native ScreenCaptureKit + VideoToolbox H.264 with Adaptive Bitrate & JPEG/PNG fallback',
       'View in an embedded or separate fullscreen window with per-session consent',
     ],
     flow: ['Choose a source', 'Pick stream mode', 'Accept & view'],
@@ -27,11 +27,11 @@ export const features = [
     id: 'browser-access',
     title: 'Browser Access',
     icon: Globe,
-    description: 'Let a guest on the same LAN download a file, watch a shared screen, or open a registered local HTTP service from their browser.',
+    description: 'Let a guest on the same LAN download a file, watch a live WebSocket-pushed screen, or open a local web app (HTTP, SSE & WebSocket) from their browser.',
     highlights: [
       'Share a temporary link or QR code without asking guests to install Lanvory',
       'Approve named guests before they can watch your screen or open a service',
-      'End a session anytime. Links expire after 10 minutes',
+      'Choose a 5m–2h link lifetime (default 10m), extend +10m, or end anytime',
     ],
     flow: ['Choose what to share', 'Send a link or QR', 'Guest opens in a browser'],
     guide: 'docs/protocols/browser-access.md',
@@ -184,7 +184,7 @@ export const copy = {
     ],
     [
       'Can I share a local web app through Browser Access?',
-      'Register the HTTP app in Services using its loopback address and port, then choose it in Browser Access → Share service. Browser Access uses unencrypted HTTP on a trusted LAN. WebSocket connections are currently unsupported.',
+      'Register the HTTP app in Services using its loopback address and port, then choose it in Browser Access → Share service. Browser Access forwards HTTP, Server-Sent Events (SSE), and WebSocket connections on a trusted LAN.',
     ],
     [
       'Can the viewer control the shared Mac?',
@@ -254,7 +254,7 @@ export const securityControls = [
   },
   {
     title: 'Temporary browser access', icon: Globe,
-    description: 'Browser Access uses unencrypted HTTP on a trusted LAN. Links expire after 10 minutes, and screen or service guests need individual approval. People with a file link can download the selected file before the session ends.',
+    description: 'Browser Access uses unencrypted HTTP on a trusted LAN. Links expire after a chosen lifetime (5 minutes to 2 hours, default 10 minutes), and screen or service guests need individual approval. People with a file link can see its size and download it before the session ends.',
   },
   {
     title: 'Local identity keys', icon: KeyRound,
@@ -320,10 +320,10 @@ export const technicalArchitecture = {
       link: 'docs/protocols/sync.md',
     },
     {
-      technology: 'H.264 / PNG / JPEG + scoped mTLS',
+      technology: 'ScreenCaptureKit + VideoToolbox H.264 + mTLS',
       icon: ScreenShare,
       description:
-        'Stream hardware-accelerated H.264 (LVH1), lossless PNG still frames, or adaptive JPEG frames over mutually authenticated TCP on LAN or direct Wi-Fi after the viewer accepts.',
+        'Stream native hardware-encoded H.264 (LVH1) with Adaptive Bitrate and automatic JPEG/PNG fallback over mutually authenticated TCP on LAN or direct Wi-Fi after the viewer accepts.',
       link: 'docs/protocols/screen-sharing.md',
     },
     {

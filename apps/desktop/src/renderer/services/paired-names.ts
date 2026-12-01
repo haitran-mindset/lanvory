@@ -16,5 +16,5 @@ export function writePairedNames(ownerId: string, names: Record<string, string>)
 }
 
 export function pairedDeviceName(fingerprint: string, names: Record<string, string>) {
-  return names[fingerprint] || `DEVICE-${fingerprint.slice(0, 5).toUpperCase()}`;
+  return names[fingerprint] || `Peer (${fingerprint.slice(0, 6).toLowerCase()})`;
 }

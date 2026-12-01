@@ -47,7 +47,10 @@ export interface DesktopApi {
   decidePairing(id: string, approve: boolean, code?: string): Promise<boolean>;
   matchTrustedPeer(adapter: string, endpoint: string): Promise<string | null>;
   trustedPeers(): Promise<unknown>;
-  screenSignaling(action: "pending" | "send" | "decide" | "stop" | "view", command?: unknown): Promise<unknown>;
+  screenSignaling(
+    action: "pending" | "send" | "decide" | "stop" | "view" | "native-start" | "native-stop",
+    command?: unknown,
+  ): Promise<unknown>;
   releaseScreenPreview(): Promise<void>;
   onScreenWindowClosing(callback: () => void): () => void;
   setScreenSessionActive(active: boolean): Promise<void>;

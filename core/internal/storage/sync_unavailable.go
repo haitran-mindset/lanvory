@@ -2,7 +2,13 @@
 
 package storage
 
-import syncengine "lanvory.local/core/internal/sync"
+import (
+	"errors"
+
+	syncengine "lanvory.local/core/internal/sync"
+)
+
+var errStorageUnavailable = errors.New("this build has no supported SQLite integration")
 
 func SyncFolders(string, string) ([]syncengine.Folder, error) {
 	return nil, errStorageUnavailable

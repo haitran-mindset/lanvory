@@ -8,7 +8,7 @@ import type { PeerRoute } from '../features/sharing/sharing';
 import type { IdentityResponse } from '../services/identity';
 
 export function DevicesPage({ response, retrying, visible, incomingPairingEnabled, scanRevision, nearbyCount, counts, trustRevision, pairingTarget, routes,
-  onDiscover, onShare, onServices, onNetwork, onRetry, onCount: setNearbyCount, onSelectPeer, onClearTarget, onPaired, onTrustChange }: {
+  onDiscover, onShare, onServices, onNetwork, onRetry, onRename, onCount: setNearbyCount, onSelectPeer, onClearTarget, onPaired, onTrustChange }: {
   response?: IdentityResponse;
   retrying: boolean;
   visible: boolean;
@@ -24,6 +24,7 @@ export function DevicesPage({ response, retrying, visible, incomingPairingEnable
   onServices(): void;
   onNetwork(): void;
   onRetry(): void;
+  onRename(name: string): Promise<boolean>;
   onCount(count?: number): void;
   onSelectPeer(target: PairingTarget): void;
   onClearTarget(): void;
@@ -50,7 +51,7 @@ export function DevicesPage({ response, retrying, visible, incomingPairingEnable
     <div className="dashboard devices-dashboard">
       <div className="devices-workspace-grid">
         <div className="devices-left-column">
-          <MyDevice incomingPairingEnabled={incomingPairingEnabled} response={response} retrying={retrying} onRetry={onRetry} />
+          <MyDevice incomingPairingEnabled={incomingPairingEnabled} response={response} retrying={retrying} onRetry={onRetry} onRename={onRename} />
 
           <section className="devices-hero-stage" aria-labelledby="hero">
             <div className="devices-hero-orb" aria-hidden="true">

@@ -1,15 +1,20 @@
 import { InlineNotice } from '../../components/inline-notice';
 import { useRef, useState } from 'react';
-import { Copy, Monitor, X } from 'lucide-react';
+import { Copy, Monitor, Pencil, X } from 'lucide-react';
 import { daemonNotice, type IdentityResponse } from '../../services/identity';
 
-export function MyDevice({ response, retrying, onRetry, incomingPairingEnabled }: {
+export function MyDevice({ response, retrying, onRetry, incomingPairingEnabled, onRename }: {
   response?: IdentityResponse;
   retrying: boolean;
   incomingPairingEnabled: boolean;
   onRetry(): void;
+  onRename?(name: string): Promise<boolean>;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const renameDialog = useRef<HTMLDialogElement>(null);
+  const [nameInput, setNameInput] = useState('');
+  const [renaming, setRenaming] = useState(false);
+  const [renameError, setRenameError] = useState('');
   const [copyMessage, setCopyMessage] = useState<{
     message: string;
     copied: boolean;
@@ -49,6 +54,21 @@ export function MyDevice({ response, retrying, onRetry, incomingPairingEnabled }
               (unavailable ? 'Connection unavailable' : 'Connecting…')}
           </strong>
         </div>
+        {device && onRename && (
+          <button
+            type="button"
+            className="refresh"
+            aria-label="Rename this device"
+            onClick={() => {
+              setNameInput(device.name);
+              setRenameError('');
+              renameDialog.current?.showModal();
+            }}
+          >
+            <Pencil size={14} aria-hidden="true" />
+            <span>Rename</span>
+          </button>
+        )}
         <button
           type="button"
           className="refresh"
@@ -67,6 +87,48 @@ export function MyDevice({ response, retrying, onRetry, incomingPairingEnabled }
           </button>
         )}
       </div>
+      <dialog ref={renameDialog} className="pairing-dialog my-device-dialog" aria-labelledby="quick-rename-title">
+        <div className="pairing-card-heading">
+          <h3 id="quick-rename-title">Rename this device</h3>
+          <button type="button" className="pairing-dismiss" aria-label="Close Rename this device" onClick={() => renameDialog.current?.close()}>
+            <X size={20} aria-hidden="true" />
+          </button>
+        </div>
+        <p>Other devices scanning nearby will see this name before pairing. Already paired devices keep the local name they saved for you.</p>
+        <form
+          className="trust-form"
+          onSubmit={async (event) => {
+            event.preventDefault();
+            const trimmed = nameInput.trim();
+            if (!trimmed || !onRename) return;
+            setRenaming(true);
+            setRenameError('');
+            const ok = await onRename(trimmed).catch(() => false);
+            setRenaming(false);
+            if (ok) renameDialog.current?.close();
+            else setRenameError('Could not update the device name.');
+          }}
+        >
+          <label>
+            Device name
+            <input
+              name="deviceName"
+              maxLength={64}
+              required
+              autoFocus
+              value={nameInput}
+              onChange={(event) => setNameInput(event.target.value)}
+            />
+          </label>
+          {renameError && <InlineNotice tone="error" message={renameError} />}
+          <div className="pairing-actions">
+            <button type="button" className="refresh" onClick={() => renameDialog.current?.close()}>Cancel</button>
+            <button type="submit" className="primary" disabled={renaming || !nameInput.trim()}>
+              {renaming ? 'Saving…' : 'Save name'}
+            </button>
+          </div>
+        </form>
+      </dialog>
       <dialog ref={dialog} id="identity-details" className="pairing-dialog my-device-dialog" aria-labelledby="my-device-title">
         <div className="pairing-card-heading">
           <h3 id="my-device-title">My device</h3>

@@ -231,22 +231,57 @@
     }
   }
 
-  async function view(key) {
+  function showBlobFrame(blob) {
+    const next = URL.createObjectURL(blob);
+    const previous = imageUrl;
+    imageUrl = next;
+    screen.src = next;
+    screen.hidden = false;
+    viewer.hidden = false;
+    if (status.textContent !== 'Viewing live screen')
+      status.textContent = 'Viewing live screen';
+    if (previous) URL.revokeObjectURL(previous);
+  }
+
+  function view(key) {
+    if (typeof WebSocket !== 'function') {
+      void viewPolling(key);
+      return;
+    }
+    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const ws = new WebSocket(
+      `${proto}//${location.host}/frame-ws?key=${encodeURIComponent(key)}`,
+    );
+    ws.binaryType = 'blob';
+    let fallenBack = false;
+    const fallback = async () => {
+      if (fallenBack) return;
+      fallenBack = true;
+      try {
+        const res = await request('/viewer', key);
+        if (!res.ok) return unavailable('The sender ended your access.');
+        const info = await res.json();
+        if (info.state === 'approved') void viewPolling(key);
+        else unavailable('The sender ended your access.');
+      } catch {
+        unavailable();
+      }
+    };
+    ws.onmessage = (event) => {
+      if (event.data instanceof Blob) showBlobFrame(event.data);
+    };
+    ws.onerror = () => ws.close();
+    ws.onclose = () => void fallback();
+  }
+
+  async function viewPolling(key) {
     try {
       const response = await request('/frame', key, {
         headers: etag ? { 'If-None-Match': etag } : {},
       });
       if (response.status === 200) {
         etag = response.headers.get('ETag');
-        const next = URL.createObjectURL(await response.blob());
-        const previous = imageUrl;
-        imageUrl = next;
-        screen.src = next;
-        screen.hidden = false;
-        viewer.hidden = false;
-        if (status.textContent !== 'Viewing live screen')
-          status.textContent = 'Viewing live screen';
-        if (previous) URL.revokeObjectURL(previous);
+        showBlobFrame(await response.blob());
       } else if (response.status === 403) {
         return unavailable('The sender ended your access.');
       } else if (response.status === 204) {
@@ -259,7 +294,7 @@
       }
       const delay =
         response.status === 200 ? 48 : response.status === 304 ? 65 : 110;
-      setTimeout(() => void view(key), document.hidden ? 500 : delay);
+      setTimeout(() => void viewPolling(key), document.hidden ? 500 : delay);
     } catch {
       unavailable();
     }

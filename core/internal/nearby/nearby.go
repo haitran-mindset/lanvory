@@ -75,6 +75,7 @@ type Manager struct {
 	mu          sync.Mutex
 	deviceName  string
 	deviceTag   string
+	targetPort  int
 	helperPath  string
 	cmd         *exec.Cmd
 	stdin       io.WriteCloser
@@ -254,7 +255,28 @@ func (m *Manager) SetAdvertising(enabled bool, targetPort int) (Status, error) {
 		return m.status, err
 	}
 	m.status.Advertising = enabled
+	m.targetPort = targetPort
 	return m.status, nil
+}
+
+// SetDeviceName updates the advertised BLE/Wi-Fi P2P name and refreshes active advertising.
+func (m *Manager) SetDeviceName(name string) {
+	clean := sanitizeText(name, 24)
+	if clean == "" {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.deviceName = clean
+	if m.status.Advertising && m.stdin != nil {
+		_ = m.sendCmdLocked(map[string]any{
+			"cmd":        "set_advertise",
+			"enabled":    true,
+			"name":       m.deviceName,
+			"tag":        m.deviceTag,
+			"targetPort": m.targetPort,
+		})
+	}
 }
 
 // Scan runs an on-demand BLE + Wi-Fi P2P scan and returns untrusted nearby peers.

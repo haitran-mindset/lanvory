@@ -286,6 +286,7 @@ async function encodeFrame(
 
 export function ScreenSession({
   video,
+  sourceId,
   captureActive,
   stopCapture,
   routes,
@@ -296,6 +297,7 @@ export function ScreenSession({
   setError,
 }: {
   video: RefObject<HTMLVideoElement | null>;
+  sourceId?: string;
   captureActive: boolean;
   stopCapture(): void;
   routes: Record<string, PeerRoute>;
@@ -310,6 +312,8 @@ export function ScreenSession({
   const [contentMode, setContentMode] = useState<StreamContentMode>('auto');
   const contentModeRef = useRef<StreamContentMode>('auto');
   contentModeRef.current = contentMode;
+  const sourceIdRef = useRef(sourceId);
+  sourceIdRef.current = sourceId;
   const [incoming, setIncoming] = useState<Invitation>();
   const [session, setSession] = useState<Session>();
   const [phase, setPhase] = useState('');
@@ -457,6 +461,8 @@ export function ScreenSession({
     let decodedBaseSequence: number | undefined;
     let sequence = 0;
     let accepted = false;
+    let nativeStreamActive = false;
+    let nativeStatusAt = 0;
     let streaming = false;
     let binaryMedia = false;
     let regionsSupported = false;
@@ -736,7 +742,14 @@ export function ScreenSession({
         let sentFrame: string | undefined;
         let sentBase: typeof regionBase;
         let sentRegion = false;
-        if (accepted) {
+        if (accepted && nativeStreamActive) {
+          if (start - nativeStatusAt < 1500) {
+            timer = setTimeout(tick, 500);
+            return;
+          }
+          nativeStatusAt = start;
+          signal = { id: session.id, action: 'status' };
+        } else if (accepted) {
           const useH264 =
             h264Supported && !h264Failed && contentModeRef.current !== 'text';
           let encoded: Awaited<ReturnType<typeof captureFrame>> | undefined;
@@ -944,6 +957,30 @@ export function ScreenSession({
             liveInterval = motionFrameInterval;
           }
           if (streaming && frameFormat === uhdFormat) level = initialUHDLevel;
+          if (h264Supported && sourceIdRef.current) {
+            const nativeReply = (await window.lanvory
+              .screenSignaling('native-start', {
+                adapter: session.route.adapter,
+                endpoint: session.route.endpoint,
+                fingerprint: session.route.fingerprint,
+                id: session.id,
+                sourceId: sourceIdRef.current,
+                contentMode: contentModeRef.current,
+              })
+              .catch(() => null)) as { started?: boolean } | null;
+            if (disposed || current.current !== session) {
+              if (nativeReply?.started) {
+                void window.lanvory
+                  .screenSignaling('native-stop', { id: session.id })
+                  .catch(() => {});
+              }
+              return;
+            }
+            if (nativeReply?.started) {
+              nativeStreamActive = true;
+              nativeStatusAt = performance.now();
+            }
+          }
           accepted = true;
           setPhase('');
           notify({
@@ -952,6 +989,10 @@ export function ScreenSession({
             tone: 'success',
             title: 'Sharing your screen',
           });
+          if (nativeStreamActive) {
+            timer = setTimeout(tick, 500);
+            return;
+          }
         }
         if (sendingFrame && !sentRegion) regionBase = sentBase;
         if (sendingFrame) lastFrameWasRegion = sentRegion;
@@ -1079,6 +1120,11 @@ export function ScreenSession({
       clearTimeout(timer);
       clearTimeout(captureTimer);
       pendingFrame = undefined;
+      if (nativeStreamActive && session.direction === 'send') {
+        void window.lanvory
+          .screenSignaling('native-stop', { id: session.id })
+          .catch(() => {});
+      }
       h264Encoder?.close();
       h264Decoder?.close();
     };

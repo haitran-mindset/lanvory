@@ -225,6 +225,7 @@ export function ScreenPreview({
         error={sessionError}
         setError={setSessionError}
         video={video}
+        sourceId={selection}
         captureActive={active}
         stopCapture={stop}
         routes={routes}

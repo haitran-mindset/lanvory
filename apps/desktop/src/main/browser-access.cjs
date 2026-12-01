@@ -1,7 +1,7 @@
 const http = require('node:http');
 const { BlockList, isIPv4 } = require('node:net');
 const { networkInterfaces } = require('node:os');
-const { randomBytes, timingSafeEqual } = require('node:crypto');
+const { createHash, randomBytes, timingSafeEqual } = require('node:crypto');
 const { constants } = require('node:fs');
 const { open, readFile } = require('node:fs/promises');
 const path = require('node:path');
@@ -19,6 +19,28 @@ const viewerIdleTimeout = 90_000;
 const maxFrameAge = 3000;
 const maxFrame = 3 * 1024 * 1024;
 const pngSignature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+const wsGuid = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
+
+function encodeWsBinaryFrame(payload) {
+  const len = payload.length;
+  let header;
+  if (len < 126) {
+    header = Buffer.allocUnsafe(2);
+    header[0] = 0x82;
+    header[1] = len;
+  } else if (len <= 0xffff) {
+    header = Buffer.allocUnsafe(4);
+    header[0] = 0x82;
+    header[1] = 126;
+    header.writeUInt16BE(len, 2);
+  } else {
+    header = Buffer.allocUnsafe(10);
+    header[0] = 0x82;
+    header[1] = 127;
+    header.writeBigUInt64BE(BigInt(len), 2);
+  }
+  return Buffer.concat([header, payload]);
+}
 const token = () => randomBytes(32).toString('base64url');
 const matches = (value, expected) =>
   typeof value === 'string' &&
@@ -163,6 +185,7 @@ function createBrowserAccess({
         scope,
         viewers: new Map(),
         sockets: new Set(),
+        screenSockets: new Set(),
         completed: 0,
         nextViewerId: 0,
         frameSequence: 0,
@@ -236,6 +259,7 @@ function createBrowserAccess({
     const cutoff = Date.now() - viewerIdleTimeout;
     for (const [key, viewer] of session.viewers) {
       if (
+        viewer.responses.size === 0 &&
         viewer.lastSeen < cutoff &&
         !(session.kind === 'service' && viewer.state === 'approved')
       )
@@ -260,7 +284,67 @@ function createBrowserAccess({
     );
   }
 
+  function handleScreenUpgrade(session, req, socket) {
+    const wsKey = req.headers['sec-websocket-key'];
+    if (
+      String(req.headers.upgrade ?? '').toLowerCase() !== 'websocket' ||
+      typeof wsKey !== 'string' ||
+      !wsKey ||
+      !isAllowedRequest(session, req) ||
+      req.headers['sec-fetch-site'] === 'cross-site'
+    ) {
+      socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+    let viewerKey;
+    try {
+      viewerKey = new URL(req.url, session.origin).searchParams.get('key');
+    } catch {
+      viewerKey = undefined;
+    }
+    const viewer = viewerKey ? session.viewers.get(viewerKey) : undefined;
+    if (!viewer || viewer.state !== 'approved') {
+      socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+    const accept = createHash('sha1')
+      .update(wsKey + wsGuid)
+      .digest('base64');
+    socket.setTimeout(0);
+    socket.setNoDelay(true);
+    socket.write(
+      'HTTP/1.1 101 Switching Protocols\r\n' +
+        'Upgrade: websocket\r\n' +
+        'Connection: Upgrade\r\n' +
+        `Sec-WebSocket-Accept: ${accept}\r\n\r\n`,
+    );
+    viewer.lastSeen = Date.now();
+    const client = { socket, viewer };
+    viewer.responses.add(socket);
+    session.screenSockets.add(client);
+    const cleanup = () => {
+      viewer.responses.delete(socket);
+      session.screenSockets.delete(client);
+      if (!socket.destroyed) socket.destroy();
+    };
+    socket.once('close', cleanup);
+    socket.once('error', cleanup);
+    socket.on('data', (chunk) => {
+      viewer.lastSeen = Date.now();
+      if (chunk.length >= 2 && (chunk[0] & 0x0f) === 0x08) cleanup();
+    });
+    if (session.frame && Date.now() - session.frameAt <= maxFrameAge) {
+      socket.write(encodeWsBinaryFrame(session.frame.bytes));
+    }
+  }
+
   function handleUpgrade(session, req, socket, head) {
+    if (session.kind === 'screen' && req.url?.startsWith('/frame-ws')) {
+      handleScreenUpgrade(session, req, socket);
+      return;
+    }
     if (
       !session.target ||
       !req.url ||
@@ -514,6 +598,19 @@ function createBrowserAccess({
       };
       active.frameAt = Date.now();
       active.frameSequence++;
+      if (active.screenSockets.size > 0) {
+        const packet = encodeWsBinaryFrame(active.frame.bytes);
+        for (const { socket, viewer } of active.screenSockets) {
+          if (
+            viewer.state === 'approved' &&
+            !socket.destroyed &&
+            socket.writableLength < 2 * maxFrame
+          ) {
+            viewer.lastSeen = active.frameAt;
+            socket.write(packet);
+          }
+        }
+      }
     }
     return true;
   }

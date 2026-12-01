@@ -443,3 +443,73 @@ test('registered service forwards app auth/CSRF/proxy headers and streams SSE', 
   access.decide(session.id, viewer.id, false);
   await assert.rejects(() => reader.read());
 });
+
+test('screen sharing pushes binary JPEG frames over /frame-ws and closes on revocation', async (t) => {
+  const access = localAccess(t);
+  const session = await access.start('screen', undefined, () => true);
+  const request = guest(session);
+  const origin = new URL(session.url);
+
+  const viewer = await (
+    await request('/_lanvory/join'.slice('/_lanvory'.length), undefined, {
+      method: 'POST',
+      body: new URLSearchParams({ name: 'Binh' }),
+    })
+  ).json();
+
+  const denied = await new Promise((resolve) => {
+    const req = http.request({
+      hostname: origin.hostname,
+      port: origin.port,
+      path: `/frame-ws?key=${encodeURIComponent(viewer.key)}`,
+      headers: {
+        Connection: 'Upgrade',
+        Upgrade: 'websocket',
+        'Sec-WebSocket-Key': 'dGhlIHNhbXBsZSBub25jZQ==',
+        'Sec-WebSocket-Version': '13',
+        Origin: origin.origin,
+      },
+    });
+    req.on('response', (res) => resolve(res.statusCode));
+    req.end();
+  });
+  assert.equal(denied, 403);
+
+  access.decide(session.id, viewer.id, true);
+  const { wsSocket, closed } = await new Promise((resolve, reject) => {
+    const req = http.request({
+      hostname: origin.hostname,
+      port: origin.port,
+      path: `/frame-ws?key=${encodeURIComponent(viewer.key)}`,
+      headers: {
+        Connection: 'Upgrade',
+        Upgrade: 'websocket',
+        'Sec-WebSocket-Key': 'dGhlIHNhbXBsZSBub25jZQ==',
+        'Sec-WebSocket-Version': '13',
+        Origin: origin.origin,
+      },
+    });
+    req.on('upgrade', (res, socket) => {
+      assert.equal(res.statusCode, 101);
+      const closedPromise = new Promise((done) => socket.once('close', done));
+      resolve({ wsSocket: socket, closed: closedPromise });
+    });
+    req.on('response', (res) => reject(new Error(`Unexpected ${res.statusCode}`)));
+    req.on('error', reject);
+    req.end();
+  });
+
+  const jpeg = Uint8Array.from([255, 216, 255, 224, 0, 16, 74, 70]);
+  const received = new Promise((resolve) => {
+    wsSocket.once('data', (chunk) => resolve(chunk));
+  });
+  assert.equal(access.frame(session.id, jpeg), true);
+  const wsPacket = await received;
+  // Opcode 0x82 (binary), length 8
+  assert.equal(wsPacket[0], 0x82);
+  assert.equal(wsPacket[1], jpeg.length);
+  assert.deepEqual(new Uint8Array(wsPacket.subarray(2)), jpeg);
+
+  access.decide(session.id, viewer.id, false);
+  await closed;
+});

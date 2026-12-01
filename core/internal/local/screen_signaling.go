@@ -10,8 +10,10 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"sync"
 	"time"
 
+	"lanvory.local/core/internal/media"
 	"lanvory.local/core/internal/networking"
 	"lanvory.local/core/internal/peer"
 	"lanvory.local/core/internal/screenshare"
@@ -31,6 +33,8 @@ type screenCommand struct {
 	After       uint64              `json:"after"`
 	Answer      string              `json:"answer"`
 	Wait        bool                `json:"wait,omitempty"`
+	SourceID    string              `json:"sourceId,omitempty"`
+	ContentMode string              `json:"contentMode,omitempty"`
 }
 
 func WithScreenSignaling(next http.Handler, manager *screenshare.Manager, device Device, dir string, key ed25519.PrivateKey, hasP2PEndpoint func(string) bool) http.Handler {
@@ -42,7 +46,24 @@ func WithScreenSignaling(next http.Handler, manager *screenshare.Manager, device
 		return err == nil && ok
 	}
 	mux := http.NewServeMux()
-	var media peer.ScreenFrameStream
+	var stream peer.ScreenFrameStream
+	var nativeMu sync.Mutex
+	var nativeSession *media.Session
+	var nativeID string
+	stopNative := func(id string) {
+		nativeMu.Lock()
+		active := nativeSession
+		if active != nil && (id == "" || nativeID == id) {
+			nativeSession = nil
+			nativeID = ""
+		} else {
+			active = nil
+		}
+		nativeMu.Unlock()
+		if active != nil {
+			active.Stop()
+		}
+	}
 	inventory := func() ([]networking.Interface, error) { return approvedInventory(dir) }
 	mux.HandleFunc("GET "+screenRoute+"/pending", func(w http.ResponseWriter, _ *http.Request) {
 		pending := manager.Pending()
@@ -66,7 +87,8 @@ func WithScreenSignaling(next http.Handler, manager *screenshare.Manager, device
 		case "send":
 			p2pOffer := command.Adapter == "p2p" && command.Signal.Action == "offer"
 			if !trusted(command.Fingerprint) {
-				media.Stop(command.Signal.ID)
+				stopNative(command.Signal.ID)
+				stream.Stop(command.Signal.ID)
 				if p2pOffer {
 					writeJSON(w, screenshare.Reply{State: "peer-not-trusted"})
 					return
@@ -85,10 +107,11 @@ func WithScreenSignaling(next http.Handler, manager *screenshare.Manager, device
 			}
 			var reply screenshare.Reply
 			if command.Signal.Action == "stop" {
-				media.Stop(command.Signal.ID)
+				stopNative(command.Signal.ID)
+				stream.Stop(command.Signal.ID)
 			}
 			if command.Signal.Action == "frame" && command.Signal.Stream {
-				reply, err = media.Send(r.Context(), command.Adapter, endpoint, pin, key, command.Signal, inventory, hasP2PEndpoint)
+				reply, err = stream.Send(r.Context(), command.Adapter, endpoint, pin, key, command.Signal, inventory, hasP2PEndpoint)
 			} else if command.Adapter == "p2p" {
 				if p2pOffer {
 					_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(7 * time.Second))
@@ -138,10 +161,66 @@ func WithScreenSignaling(next http.Handler, manager *screenshare.Manager, device
 			}
 			http.Error(w, screenshare.ErrUnavailable.Error(), http.StatusConflict)
 		case "stop":
+			stopNative(command.ID)
 			if manager.Stop(command.ID) != nil {
 				http.Error(w, screenshare.ErrUnavailable.Error(), http.StatusConflict)
 				return
 			}
+			w.WriteHeader(http.StatusNoContent)
+		case "native-start":
+			if !trusted(command.Fingerprint) || command.ID == "" || command.SourceID == "" {
+				writeJSON(w, map[string]any{"started": false, "reason": "invalid-request"})
+				return
+			}
+			endpoint, pin, err := verificationInput(command.Adapter, command.Endpoint, command.Fingerprint)
+			if err != nil {
+				writeJSON(w, map[string]any{"started": false, "reason": "invalid-target"})
+				return
+			}
+			stopNative("")
+			engine, err := media.NewEngine("")
+			if err != nil {
+				writeJSON(w, map[string]any{"started": false, "reason": err.Error()})
+				return
+			}
+			session, err := media.StartSession(
+				context.Background(),
+				engine,
+				media.Config{
+					SourceID:    command.SourceID,
+					ContentMode: media.ContentMode(command.ContentMode),
+				},
+				screenshare.MaxUHDFrame,
+				func(sendCtx context.Context, payload []byte, seq uint64) error {
+					reply, sendErr := stream.Send(sendCtx, command.Adapter, endpoint, pin, key, screenshare.Request{
+						Action:   "frame",
+						ID:       command.ID,
+						Sequence: seq,
+						Frame:    payload,
+						Stream:   true,
+						Binary:   true,
+					}, inventory, hasP2PEndpoint)
+					if sendErr != nil {
+						return sendErr
+					}
+					if reply.State != "accepted" {
+						return screenshare.ErrUnavailable
+					}
+					return nil
+				},
+			)
+			if err != nil {
+				writeJSON(w, map[string]any{"started": false, "reason": err.Error()})
+				return
+			}
+			nativeMu.Lock()
+			nativeSession = session
+			nativeID = command.ID
+			nativeMu.Unlock()
+			writeJSON(w, map[string]any{"started": true})
+		case "native-stop":
+			stopNative(command.ID)
+			stream.Stop(command.ID)
 			w.WriteHeader(http.StatusNoContent)
 		default:
 			http.NotFound(w, r)
@@ -155,11 +234,11 @@ func ScreenSignaling(ctx context.Context, dir, action string, body io.Reader, re
 	switch action {
 	case "pending":
 		return requestLocal(ctx, dir, http.MethodGet, screenRoute+"/pending", result)
-	case "send":
+	case "send", "native-start":
 		return requestLocalTimedBody(ctx, dir, http.MethodPost, screenRoute+"/"+action, body, result, 8*time.Second)
 	case "view":
 		return requestLocalBody(ctx, dir, http.MethodPost, screenRoute+"/"+action, body, result)
-	case "decide", "stop":
+	case "decide", "stop", "native-stop":
 		return requestLocalBody(ctx, dir, http.MethodPost, screenRoute+"/"+action, body, nil)
 	default:
 		return screenshare.ErrUnavailable

@@ -12,7 +12,7 @@ Turn on **Local Network** on an approved adapter. The guest must be able to reac
 
 1. Select **Send a file**, then **Choose file & create link**.
 2. Share the link or QR code with the recipient.
-3. On the guest device, open the link and select **Download file**. The host can see completed downloads.
+3. On the guest device, open the link, see the file name and size, and select **Download file**. The host can see completed downloads.
 
 Anyone on the reachable LAN with the file link can download the selected file until the session ends.
 
@@ -21,7 +21,7 @@ Anyone on the reachable LAN with the file link can download the selected file un
 1. Select **Share screen** and choose **Find windows and displays**. Grant macOS Screen Recording access if prompted.
 2. Choose a source, select a **Stream mode**, and start the screen session.
 3. The guest enters a display name and selects **Request to watch**. Approve the request from the host's viewer list.
-4. The guest can see the received resolution and use **Full screen** where the browser supports it. Browser viewing provides video only, without audio or remote input.
+4. Once approved, frames are pushed over a same-origin WebSocket (`/frame-ws`) with automatic fallback to HTTP polling (`/frame`). The guest can see the received resolution and use **Full screen** where the browser supports it. Browser viewing provides video only, without audio or remote input.
 
 ## Share a service
 
@@ -29,7 +29,7 @@ Anyone on the reachable LAN with the file link can download the selected file un
 2. In **Browser Access → Share service**, choose the registered service and select **Create service link**.
 3. The guest opens the link, enters a display name, and selects **Request access**. After you approve, the browser opens the service.
 
-Browser Access forwards requests to the selected loopback HTTP endpoint. WebSocket upgrades and cross-origin HTTP redirects are unsupported. Pairing and service permissions continue to apply to access through the desktop [Service Bridge](bridge.md).
+Browser Access forwards HTTP requests, Server-Sent Events (`text/event-stream`), and WebSocket upgrades (`101 Switching Protocols`) to the selected loopback HTTP endpoint, while rewriting `Origin` to match the local service and blocking cross-origin HTTP redirects. Pairing and service permissions continue to apply to access through the desktop [Service Bridge](bridge.md).
 
 ## End a session
 

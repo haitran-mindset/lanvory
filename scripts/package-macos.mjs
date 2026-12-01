@@ -57,6 +57,13 @@ try {
 }
 const packagedBinaries = [...binaries, path.join(binaryDir, 'screen-permission.node')];
 if (hasNearbyBinary) packagedBinaries.push(nearbyBinary);
+const screenCaptureBinary = path.join(binaryDir, 'lanvory-screen-capture');
+try {
+  await access(screenCaptureBinary);
+  packagedBinaries.push(screenCaptureBinary);
+} catch (error) {
+  if (error.code !== 'ENOENT') throw error;
+}
 const expectedArch = arch === 'x64' ? 'x86_64' : arch;
 async function verifyArchitecture(binary) {
   const { stdout } = await exec('/usr/bin/lipo', ['-archs', binary]);
