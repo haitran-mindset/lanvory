@@ -98,16 +98,16 @@ function createBrowserAccess({
     };
   };
 
-  async function start(kind, input, canStart, durationMs = lifetime) {
+  async function start(kind, input, canStart, durationMs = sessionLifetime) {
     if (active || starting)
       throw new Error('Close the current browser session first.');
-    const sessionLifetime =
+    const effectiveLifetime =
       typeof durationMs === 'number' &&
       Number.isFinite(durationMs) &&
-      durationMs >= 5 * 60_000 &&
+      durationMs > 0 &&
       durationMs <= 2 * 60 * 60_000
         ? durationMs
-        : lifetime;
+        : sessionLifetime;
     starting = true;
     const operation = generation;
     const filePath = kind === 'file' ? input : undefined;
@@ -185,8 +185,8 @@ function createBrowserAccess({
       server.on('error', () => stop(session));
       session.origin = `http://${address}:${server.address().port}`;
       session.url = `${session.origin}${target ? '/_lanvory/' : '/'}#${session.secret}`;
-      session.expiresAt = Date.now() + sessionLifetime;
-      session.expiry = setTimeout(() => stop(session), sessionLifetime);
+      session.expiresAt = Date.now() + effectiveLifetime;
+      session.expiry = setTimeout(() => stop(session), effectiveLifetime);
       let checking = false;
       session.monitor = setInterval(async () => {
         if (checking) return;
