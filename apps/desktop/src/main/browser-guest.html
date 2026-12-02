@@ -42,13 +42,10 @@
         border-bottom: 1px solid var(--line);
         background: color-mix(in srgb, var(--panel) 72%, #101615);
       }
-      .brand,
-      .network {
+      .brand {
         display: inline-flex;
         align-items: center;
         gap: 0.55rem;
-      }
-      .brand {
         font-weight: 750;
       }
       .brand-mark {
@@ -75,15 +72,6 @@
           40% 23%
         );
       }
-      .network {
-        padding: 0.25rem 0.68rem;
-        border: 1px solid var(--line);
-        border-radius: 999px;
-        background: var(--panel);
-        color: var(--muted);
-        font-size: 0.78rem;
-        font-weight: 500;
-      }
       .header-meta {
         display: inline-flex;
         align-items: center;
@@ -106,7 +94,6 @@
         background: color-mix(in srgb, #edbb74 14%, var(--panel));
         color: #f3c47e;
       }
-      .network::before,
       [data-phase='live'] #status::before,
       [data-phase='pending'] #status::before {
         content: '';
@@ -399,6 +386,7 @@
         gap: 0.45rem;
       }
       #resolution:not(:empty),
+      #stream-mode:not(:empty),
       #stream-codec:not(:empty) {
         padding: 0.18rem 0.6rem;
         border: 1px solid var(--line);
@@ -482,7 +470,6 @@
       >
       <div class="header-meta">
         <span id="session-timer" class="guest-timer" hidden></span>
-        <span class="network">Local network</span>
       </div>
     </header>
     <main>
@@ -520,6 +507,7 @@
           <div class="viewer-tools">
             <div class="viewer-meta">
               <span id="resolution" aria-label="Stream resolution"></span>
+              <span id="stream-mode" aria-label="Stream mode"></span>
               <span id="stream-codec" aria-label="Stream codec"></span>
             </div>
             <button id="fullscreen" type="button" aria-pressed="false" hidden>

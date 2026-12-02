@@ -501,7 +501,13 @@ test('screen sharing pushes binary JPEG frames over /frame-ws and closes on revo
 
   const jpeg = Uint8Array.from([255, 216, 255, 224, 0, 16, 74, 70]);
   const received = new Promise((resolve) => {
-    wsSocket.once('data', (chunk) => resolve(chunk));
+    const onData = (chunk) => {
+      if (chunk[0] === 0x82) {
+        wsSocket.off('data', onData);
+        resolve(chunk);
+      }
+    };
+    wsSocket.on('data', onData);
   });
   assert.equal(access.frame(session.id, jpeg), true);
   const wsPacket = await received;
@@ -512,4 +518,135 @@ test('screen sharing pushes binary JPEG frames over /frame-ws and closes on revo
 
   access.decide(session.id, viewer.id, false);
   await closed;
+});
+
+function encodeMaskedWsText(text) {
+  const payload = Buffer.from(text, 'utf8');
+  const mask = Buffer.from([0x12, 0x34, 0x56, 0x78]);
+  let header;
+  if (payload.length < 126) {
+    header = Buffer.from([0x81, 0x80 | payload.length]);
+  } else {
+    header = Buffer.alloc(4);
+    header[0] = 0x81;
+    header[1] = 0x80 | 126;
+    header.writeUInt16BE(payload.length, 2);
+  }
+  const masked = Buffer.alloc(payload.length);
+  for (let i = 0; i < payload.length; i++) {
+    masked[i] = payload[i] ^ mask[i % 4];
+  }
+  return Buffer.concat([header, mask, masked]);
+}
+
+test('WebRTC signaling relays offer/answer/ice over /frame-ws and switches to JPEG on fallback', async (t) => {
+  const signals = [];
+  const access = localAccess(t, 'listening', {
+    onSignal: (event) => signals.push(event),
+  });
+  const session = await access.start('screen', undefined, () => true);
+  const request = guest(session);
+  const origin = new URL(session.url);
+
+  const viewer = await (
+    await request('/join', undefined, {
+      method: 'POST',
+      body: new URLSearchParams({ name: 'iPhone' }),
+    })
+  ).json();
+  access.decide(session.id, viewer.id, true);
+
+  const initialModePromise = new Promise((resolve, reject) => {
+    const req = http.request({
+      hostname: origin.hostname,
+      port: origin.port,
+      path: `/frame-ws?key=${encodeURIComponent(viewer.key)}&codec=webrtc`,
+      headers: {
+        Connection: 'Upgrade',
+        Upgrade: 'websocket',
+        'Sec-WebSocket-Key': 'dGhlIHNhbXBsZSBub25jZQ==',
+        'Sec-WebSocket-Version': '13',
+        Origin: origin.origin,
+      },
+    });
+    req.on('upgrade', (res, socket, head) => {
+      assert.equal(res.statusCode, 101);
+      if (head?.length) {
+        resolve({ socket, firstChunk: head });
+      } else {
+        socket.once('data', (firstChunk) => resolve({ socket, firstChunk }));
+      }
+    });
+    req.on('response', (res) => reject(new Error(`Unexpected ${res.statusCode}`)));
+    req.on('error', reject);
+    req.end();
+  });
+  const { socket: wsSocket, firstChunk } = await initialModePromise;
+  t.after(() => wsSocket.destroy());
+  assert.equal(firstChunk[0], 0x81);
+  assert.deepEqual(
+    JSON.parse(firstChunk.subarray(2, 2 + (firstChunk[1] & 0x7f)).toString('utf8')),
+    { type: 'mode', mode: 'auto' },
+  );
+
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(signals.length, 1);
+  assert.equal(signals[0].type, 'rtc-join');
+  const { clientId } = signals[0];
+
+  const modeUpdatePromise = new Promise((resolve) => wsSocket.once('data', resolve));
+  assert.equal(
+    access.signal(session.id, '*', { type: 'mode', mode: 'text' }),
+    true,
+  );
+  const modeUpdateFrame = await modeUpdatePromise;
+  assert.deepEqual(
+    JSON.parse(modeUpdateFrame.subarray(2, 2 + (modeUpdateFrame[1] & 0x7f)).toString('utf8')),
+    { type: 'mode', mode: 'text' },
+  );
+  const viewerInfo = await (await request('/viewer', viewer.key)).json();
+  assert.equal(viewerInfo.streamMode, 'text');
+
+  const offerPromise = new Promise((resolve) => wsSocket.once('data', resolve));
+  const offerPayload = { type: 'offer', sdp: { type: 'offer', sdp: 'v=0\r\n' } };
+  assert.equal(access.signal(session.id, clientId, offerPayload), true);
+  const offerFrame = await offerPromise;
+  assert.equal(offerFrame[0], 0x81);
+  const offerLen = offerFrame[1] & 0x7f;
+  assert.deepEqual(
+    JSON.parse(offerFrame.subarray(2, 2 + offerLen).toString('utf8')),
+    offerPayload,
+  );
+
+  wsSocket.write(
+    encodeMaskedWsText(
+      JSON.stringify({
+        type: 'answer',
+        sdp: { type: 'answer', sdp: 'v=0\r\n' },
+      }),
+    ),
+  );
+  wsSocket.write(
+    encodeMaskedWsText(
+      JSON.stringify({
+        type: 'ice',
+        candidate: { candidate: 'candidate:1 1 udp 2122260223 192.168.1.10 50000 typ host' },
+      }),
+    ),
+  );
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(signals[1].type, 'rtc-signal');
+  assert.equal(signals[1].payload.type, 'answer');
+  assert.equal(signals[2].type, 'rtc-signal');
+  assert.equal(signals[2].payload.type, 'ice');
+
+  const jpeg = Uint8Array.from([255, 216, 255, 224, 0, 16, 74, 70]);
+  assert.equal(access.frame(session.id, jpeg), true);
+
+  const fallbackFramePromise = new Promise((resolve) => wsSocket.once('data', resolve));
+  wsSocket.write(encodeMaskedWsText(JSON.stringify({ type: 'fallback', codec: 'jpeg' })));
+  const fallbackFrame = await fallbackFramePromise;
+  assert.equal(signals[3].type, 'rtc-leave');
+  assert.equal(fallbackFrame[0], 0x82);
+  assert.deepEqual(new Uint8Array(fallbackFrame.subarray(2)), jpeg);
 });

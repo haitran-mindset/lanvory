@@ -239,6 +239,11 @@ export function BrowserAccess({
     for (const sender of rtcSendersRef.current) {
       applyRtcPreset(sender, streamMode);
     }
+    if (sessionId) {
+      void window.lanvory
+        .browserSignal(sessionId, '*', { type: 'mode', mode: streamMode })
+        .catch(() => {});
+    }
   }, [streamMode, sessionId]);
 
   useEffect(() => {
@@ -283,7 +288,7 @@ export function BrowserAccess({
             void window.lanvory
               .browserSignal(sessionId, msg.clientId, {
                 type: 'ice',
-                candidate: event.candidate,
+                candidate: event.candidate.toJSON(),
               })
               .catch(() => {});
           }
@@ -303,7 +308,10 @@ export function BrowserAccess({
             if (peers.get(msg.clientId)?.pc === pc && pc.localDescription) {
               return window.lanvory.browserSignal(sessionId, msg.clientId, {
                 type: 'offer',
-                sdp: pc.localDescription,
+                sdp: {
+                  type: pc.localDescription.type,
+                  sdp: pc.localDescription.sdp,
+                },
               });
             }
           })

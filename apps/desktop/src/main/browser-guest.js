@@ -17,6 +17,7 @@
   const screenCtx = screenCanvas?.getContext('2d', { alpha: false });
   const viewer = document.querySelector('#viewer');
   const resolution = document.querySelector('#resolution');
+  const streamModeBadge = document.querySelector('#stream-mode');
   const streamCodec = document.querySelector('#stream-codec');
   const fullscreen = document.querySelector('#fullscreen');
   const sessionTimer = document.querySelector('#session-timer');
@@ -70,11 +71,26 @@
   let h264Size = '';
   let lastResolution = '';
   let lastCodecLabel = '';
+  let lastMode = '';
+  const streamModeLabels = {
+    auto: 'Auto',
+    text: 'Code & Text',
+    motion: 'Motion & Video',
+  };
   const h264Queue = [];
   let h264Draining = false;
   let rtcPeer;
   let rtcPendingIce = [];
   let rtcTimer;
+
+  function setModeBadge(mode) {
+    if (!streamModeBadge || !mode || lastMode === mode) return;
+    const label = streamModeLabels[mode];
+    if (!label) return;
+    lastMode = mode;
+    streamModeBadge.dataset.mode = mode;
+    streamModeBadge.textContent = label;
+  }
 
   function setCodecBadge(codec, label) {
     if (!streamCodec || lastCodecLabel === label) return;
@@ -384,6 +400,7 @@
           return;
         }
         document.body.dataset.phase = 'live';
+        if (viewer.streamMode) setModeBadge(viewer.streamMode);
         status.textContent = 'Waiting for a screen frame…';
         return view(key);
       }
@@ -482,24 +499,48 @@
         rtcPeer = pc;
         pc.ontrack = (event) => {
           if (rtcPeer !== pc) return;
-          rtcReady = true;
-          clearTimeout(rtcTimer);
           const stream = event.streams?.[0] ?? new MediaStream([event.track]);
           screenVideo.srcObject = stream;
-          void screenVideo.play().catch(() => {});
-          screen.hidden = true;
-          if (screenCanvas) screenCanvas.hidden = true;
-          screenVideo.hidden = false;
-          viewer.hidden = false;
-          setCodecBadge('webrtc', 'WebRTC · Live');
-          if (status.textContent !== 'Viewing live screen')
-            status.textContent = 'Viewing live screen';
-          updateVideoResolution();
+          const cleanupListeners = () => {
+            screenVideo.removeEventListener('loadedmetadata', markLive);
+            screenVideo.removeEventListener('loadeddata', markLive);
+            screenVideo.removeEventListener('playing', markLive);
+            screenVideo.removeEventListener('resize', markLive);
+          };
+          const markLive = () => {
+            if (rtcPeer !== pc || activeCodec !== 'webrtc') {
+              cleanupListeners();
+              return;
+            }
+            if (!screenVideo.videoWidth || !screenVideo.videoHeight) return;
+            cleanupListeners();
+            rtcReady = true;
+            clearTimeout(rtcTimer);
+            screen.hidden = true;
+            if (screenCanvas) screenCanvas.hidden = true;
+            screenVideo.hidden = false;
+            viewer.hidden = false;
+            setCodecBadge('webrtc', 'WebRTC · Live');
+            if (status.textContent !== 'Viewing live screen')
+              status.textContent = 'Viewing live screen';
+            updateVideoResolution();
+          };
+          screenVideo.addEventListener('loadedmetadata', markLive);
+          screenVideo.addEventListener('loadeddata', markLive);
+          screenVideo.addEventListener('playing', markLive);
+          screenVideo.addEventListener('resize', markLive);
+          void screenVideo.play().then(markLive).catch(() => {});
         };
         pc.onicecandidate = (event) => {
           if (event.candidate && ws.readyState === 1) {
             ws.send(
-              JSON.stringify({ type: 'ice', candidate: event.candidate }),
+              JSON.stringify({
+                type: 'ice',
+                candidate:
+                  typeof event.candidate.toJSON === 'function'
+                    ? event.candidate.toJSON()
+                    : event.candidate,
+              }),
             );
           }
         };
@@ -520,7 +561,13 @@
         await pc.setLocalDescription(answer);
         if (ws.readyState === 1) {
           ws.send(
-            JSON.stringify({ type: 'answer', sdp: pc.localDescription }),
+            JSON.stringify({
+              type: 'answer',
+              sdp: {
+                type: pc.localDescription.type,
+                sdp: pc.localDescription.sdp,
+              },
+            }),
           );
         }
       } else if (msg.type === 'ice' && msg.candidate && rtcPeer) {
@@ -553,6 +600,10 @@
         try {
           const msg = JSON.parse(event.data);
           if (msg && typeof msg === 'object') {
+            if (msg.type === 'mode') {
+              setModeBadge(msg.mode);
+              return;
+            }
             void handleRtcMessage(msg).catch(() => triggerWebRtcFallback());
           }
         } catch {}

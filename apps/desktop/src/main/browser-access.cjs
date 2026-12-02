@@ -464,6 +464,13 @@ function createBrowserAccess({
       }
       wsBuffer = next;
     });
+    if (!socket.destroyed) {
+      socket.write(
+        encodeWsTextFrame(
+          JSON.stringify({ type: 'mode', mode: session.streamMode || 'auto' }),
+        ),
+      );
+    }
     if (codec === 'webrtc') {
       onSignal?.({ type: 'rtc-join', sessionId: session.id, clientId: client.id });
     } else if (codec === 'h264') {
@@ -668,6 +675,9 @@ function createBrowserAccess({
           id: viewer.id,
           name: viewer.name,
           state: viewer.state,
+          ...(session.kind === 'screen' && viewer.state === 'approved'
+            ? { streamMode: session.streamMode || 'auto' }
+            : {}),
         });
       }
       if (
@@ -792,6 +802,22 @@ function createBrowserAccess({
       typeof payload !== 'object'
     ) {
       return false;
+    }
+    if (
+      clientId === '*' &&
+      payload.type === 'mode' &&
+      ['auto', 'text', 'motion'].includes(payload.mode)
+    ) {
+      active.streamMode = payload.mode;
+      const frame = encodeWsTextFrame(
+        JSON.stringify({ type: 'mode', mode: active.streamMode }),
+      );
+      for (const client of active.screenSockets) {
+        if (client.viewer.state === 'approved' && !client.socket.destroyed) {
+          client.socket.write(frame);
+        }
+      }
+      return true;
     }
     const text = JSON.stringify(payload);
     if (Buffer.byteLength(text) > 65536) return false;
