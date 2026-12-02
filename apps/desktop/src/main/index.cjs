@@ -28,6 +28,11 @@ const browserAccess = createBrowserAccess({
     const { stdout } = await exec(path.join(bundle, 'lanvory'), ['services', 'list'], { timeout: 4000, maxBuffer: 131072 });
     return JSON.parse(stdout).find((service) => service.id === id)?.target;
   },
+  onSignal: (message) => {
+    if (window && !window.isDestroyed()) {
+      window.webContents.send('lanvory:browser-signal', message);
+    }
+  },
 });
 let window;
 let daemon;
@@ -233,6 +238,22 @@ function pairingAlertsEnabled() {
 
 let screenPreview;
 let screenViewerWindow;
+let browserThrottleRestore;
+
+function updateBrowserThrottling(active) {
+  const contents = window && !window.isDestroyed() ? window.webContents : undefined;
+  if (active) {
+    if (contents && browserThrottleRestore === undefined) {
+      browserThrottleRestore = contents.getBackgroundThrottling();
+      contents.setBackgroundThrottling(false);
+    }
+    return;
+  }
+  if (browserThrottleRestore !== undefined) {
+    if (contents) contents.setBackgroundThrottling(browserThrottleRestore);
+    browserThrottleRestore = undefined;
+  }
+}
 
 function createWindow(show = true) {
   const devIcon = path.join(__dirname, '../../assets/icon.png');
@@ -342,6 +363,9 @@ if (!app.requestSingleInstanceLock()) {
       if (action === 'send' && command?.signal?.action === 'frame') return screenSender.request(action, command);
       if (action === 'view') return screenViewer.request(action, command).then((reply) => {
         screenViewerWindow.update(command?.id, reply);
+        if (reply?.state === 'accepted' && screenViewerWindow.isOpen(command?.id)) {
+          return { state: 'accepted', sequence: reply.sequence, still: true, wait: reply.wait };
+        }
         return reply;
       });
       const input = JSON.stringify(command ?? {});
@@ -838,17 +862,22 @@ if (!app.requestSingleInstanceLock()) {
         }
         if (kind === 'service' && (typeof serviceId !== 'string' || !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(serviceId)))
           return { error: 'Choose a registered local HTTP service.' };
-        return await browserAccess.start(kind, kind === 'service' ? serviceId : filePath, canStart, minutes * 60_000);
+        const started = await browserAccess.start(kind, kind === 'service' ? serviceId : filePath, canStart, minutes * 60_000);
+        if (kind === 'screen' && started && !started.error) updateBrowserThrottling(true);
+        return started;
       } catch (error) {
         return { error: error.code ? 'Could not open a local browser session.' : error.message };
       }
     });
     ipcMain.handle('lanvory:browser-status', (event) => {
       assertTrustedFrame(event);
-      return browserAccess.status();
+      const current = browserAccess.status();
+      if (!current || current.kind !== 'screen') updateBrowserThrottling(false);
+      return current;
     });
     ipcMain.handle('lanvory:browser-stop', (event) => {
       assertTrustedFrame(event);
+      updateBrowserThrottling(false);
       browserAccess.stop();
     });
     ipcMain.handle('lanvory:browser-extend', (event, minutes) => {
@@ -863,7 +892,13 @@ if (!app.requestSingleInstanceLock()) {
     });
     ipcMain.handle('lanvory:browser-frame', (event, id, bytes) => {
       assertTrustedFrame(event);
-      return browserAccess.frame(id, bytes);
+      const ok = browserAccess.frame(id, bytes);
+      if (!ok) updateBrowserThrottling(false);
+      return ok;
+    });
+    ipcMain.handle('lanvory:browser-signal', (event, sessionId, clientId, payload) => {
+      assertTrustedFrame(event);
+      return browserAccess.signal(sessionId, clientId, payload);
     });
     ipcMain.handle('lanvory:browser-copy', (event) => {
       assertTrustedFrame(event);

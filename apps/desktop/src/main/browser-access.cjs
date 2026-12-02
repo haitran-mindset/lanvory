@@ -1,7 +1,7 @@
 const http = require('node:http');
 const { BlockList, isIPv4 } = require('node:net');
 const { networkInterfaces } = require('node:os');
-const { createHash, randomBytes, timingSafeEqual } = require('node:crypto');
+const { createHash, randomBytes, randomUUID, timingSafeEqual } = require('node:crypto');
 const { constants } = require('node:fs');
 const { open, readFile } = require('node:fs/promises');
 const path = require('node:path');
@@ -21,25 +21,73 @@ const maxFrame = 3 * 1024 * 1024;
 const pngSignature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 const wsGuid = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 
-function encodeWsBinaryFrame(payload) {
+function encodeWsFrame(opcodeByte, payload) {
   const len = payload.length;
   let header;
   if (len < 126) {
     header = Buffer.allocUnsafe(2);
-    header[0] = 0x82;
+    header[0] = opcodeByte;
     header[1] = len;
   } else if (len <= 0xffff) {
     header = Buffer.allocUnsafe(4);
-    header[0] = 0x82;
+    header[0] = opcodeByte;
     header[1] = 126;
     header.writeUInt16BE(len, 2);
   } else {
     header = Buffer.allocUnsafe(10);
-    header[0] = 0x82;
+    header[0] = opcodeByte;
     header[1] = 127;
     header.writeBigUInt64BE(BigInt(len), 2);
   }
   return Buffer.concat([header, payload]);
+}
+
+function encodeWsBinaryFrame(payload) {
+  return encodeWsFrame(0x82, payload);
+}
+
+function encodeWsTextFrame(text) {
+  return encodeWsFrame(0x81, Buffer.from(text, 'utf8'));
+}
+
+function parseWsFrames(buffer, onFrame) {
+  let offset = 0;
+  while (offset + 2 <= buffer.length) {
+    const first = buffer[offset];
+    const second = buffer[offset + 1];
+    const opcode = first & 0x0f;
+    const masked = (second & 0x80) !== 0;
+    let length = second & 0x7f;
+    let cursor = offset + 2;
+    if (length === 126) {
+      if (cursor + 2 > buffer.length) break;
+      length = buffer.readUInt16BE(cursor);
+      cursor += 2;
+    } else if (length === 127) {
+      if (cursor + 8 > buffer.length) break;
+      const hi = buffer.readUInt32BE(cursor);
+      const lo = buffer.readUInt32BE(cursor + 4);
+      if (hi > 0 || lo > 65536) return null;
+      length = lo;
+      cursor += 8;
+    }
+    if (length > 65536) return null;
+    const maskLen = masked ? 4 : 0;
+    if (cursor + maskLen + length > buffer.length) break;
+    const payload = Buffer.allocUnsafe(length);
+    if (masked) {
+      const mask = buffer.subarray(cursor, cursor + 4);
+      cursor += 4;
+      for (let i = 0; i < length; i++) {
+        payload[i] = buffer[cursor + i] ^ mask[i & 3];
+      }
+    } else {
+      buffer.copy(payload, 0, cursor, cursor + length);
+    }
+    offset = cursor + length;
+    onFrame(opcode, payload);
+  }
+  return buffer.subarray(offset);
 }
 const token = () => randomBytes(32).toString('base64url');
 const matches = (value, expected) =>
@@ -79,6 +127,7 @@ function createBrowserAccess({
   readListener,
   readSubnet = subnet,
   readService,
+  onSignal,
   sessionLifetime = lifetime,
 }) {
   let active;
@@ -96,6 +145,7 @@ function createBrowserAccess({
     clearTimeout(session.expiry);
     clearInterval(session.monitor);
     session.frame = undefined;
+    session.h264Keyframe = undefined;
     session.server.close();
     for (const socket of session.sockets) socket.destroy();
     void session.file?.close().catch(() => {});
@@ -105,7 +155,21 @@ function createBrowserAccess({
     if (active && Date.now() >= active.expiresAt) stop();
     if (!active) return null;
     pruneViewers(active);
-    const { id, url, expiresAt, kind, name, completed, viewers } = active;
+    const { id, url, expiresAt, kind, name, completed, viewers, screenSockets } = active;
+    const needsWebRtc =
+      kind === 'screen' &&
+      [...screenSockets].some((client) => client.codec === 'webrtc');
+    const needsH264 =
+      kind === 'screen' &&
+      [...screenSockets].some((client) => client.codec === 'h264');
+    const needsJpeg =
+      kind === 'screen' &&
+      ([...screenSockets].some(
+        (client) => client.codec !== 'h264' && client.codec !== 'webrtc',
+      ) ||
+        [...viewers.values()].some(
+          (viewer) => viewer.state === 'approved' && viewer.codec === 'jpeg',
+        ));
     return {
       id,
       url,
@@ -113,6 +177,9 @@ function createBrowserAccess({
       kind,
       name,
       completed,
+      needsWebRtc,
+      needsH264,
+      needsJpeg,
       viewers: [...viewers.values()].map(({ id, name, state }) => ({
         id,
         name,
@@ -298,8 +365,12 @@ function createBrowserAccess({
       return;
     }
     let viewerKey;
+    let codec = 'jpeg';
     try {
-      viewerKey = new URL(req.url, session.origin).searchParams.get('key');
+      const parsed = new URL(req.url, session.origin);
+      viewerKey = parsed.searchParams.get('key');
+      const reqCodec = parsed.searchParams.get('codec');
+      if (reqCodec === 'webrtc' || reqCodec === 'h264') codec = reqCodec;
     } catch {
       viewerKey = undefined;
     }
@@ -321,21 +392,88 @@ function createBrowserAccess({
         `Sec-WebSocket-Accept: ${accept}\r\n\r\n`,
     );
     viewer.lastSeen = Date.now();
-    const client = { socket, viewer };
+    viewer.codec = codec;
+    const client = { id: randomUUID(), socket, viewer, codec };
     viewer.responses.add(socket);
     session.screenSockets.add(client);
+    let cleaned = false;
     const cleanup = () => {
+      if (cleaned) return;
+      cleaned = true;
       viewer.responses.delete(socket);
       session.screenSockets.delete(client);
+      if (client.codec === 'webrtc') {
+        onSignal?.({ type: 'rtc-leave', sessionId: session.id, clientId: client.id });
+      }
       if (!socket.destroyed) socket.destroy();
     };
     socket.once('close', cleanup);
     socket.once('error', cleanup);
+    let wsBuffer = Buffer.alloc(0);
     socket.on('data', (chunk) => {
       viewer.lastSeen = Date.now();
-      if (chunk.length >= 2 && (chunk[0] & 0x0f) === 0x08) cleanup();
+      wsBuffer = Buffer.concat([wsBuffer, chunk]);
+      if (wsBuffer.length > 131072) {
+        cleanup();
+        return;
+      }
+      const next = parseWsFrames(wsBuffer, (opcode, payload) => {
+        if (opcode === 0x08) {
+          cleanup();
+          return;
+        }
+        if (opcode === 0x09) {
+          if (!socket.destroyed) socket.write(encodeWsFrame(0x8a, payload));
+          return;
+        }
+        if (opcode === 0x01) {
+          let msg;
+          try {
+            msg = JSON.parse(payload.toString('utf8'));
+          } catch {
+            return;
+          }
+          if (!msg || typeof msg !== 'object') return;
+          if (msg.type === 'fallback' && (msg.codec === 'h264' || msg.codec === 'jpeg')) {
+            const wasRtc = client.codec === 'webrtc';
+            client.codec = msg.codec;
+            viewer.codec = msg.codec;
+            if (wasRtc) {
+              onSignal?.({ type: 'rtc-leave', sessionId: session.id, clientId: client.id });
+            }
+            if (msg.codec === 'h264' && session.h264Keyframe && Date.now() - session.h264KeyframeAt <= 10_000) {
+              socket.write(encodeWsBinaryFrame(session.h264Keyframe));
+            } else if (msg.codec === 'jpeg' && session.frame && Date.now() - session.frameAt <= maxFrameAge) {
+              socket.write(encodeWsBinaryFrame(session.frame.bytes));
+            }
+            return;
+          }
+          if (msg.type === 'answer' || msg.type === 'ice') {
+            onSignal?.({
+              type: 'rtc-signal',
+              sessionId: session.id,
+              clientId: client.id,
+              payload: msg,
+            });
+          }
+        }
+      });
+      if (next === null) {
+        cleanup();
+        return;
+      }
+      wsBuffer = next;
     });
-    if (session.frame && Date.now() - session.frameAt <= maxFrameAge) {
+    if (codec === 'webrtc') {
+      onSignal?.({ type: 'rtc-join', sessionId: session.id, clientId: client.id });
+    } else if (codec === 'h264') {
+      if (
+        session.h264Keyframe &&
+        Date.now() - session.h264KeyframeAt <= 10_000
+      ) {
+        socket.write(encodeWsBinaryFrame(session.h264Keyframe));
+      }
+    } else if (session.frame && Date.now() - session.frameAt <= maxFrameAge) {
       socket.write(encodeWsBinaryFrame(session.frame.bytes));
     }
   }
@@ -538,6 +676,7 @@ function createBrowserAccess({
         viewer.state === 'approved'
       ) {
         viewer.lastSeen = Date.now();
+        viewer.codec = 'jpeg';
         if (!session.frame || Date.now() - session.frameAt > maxFrameAge) {
           session.frame = undefined;
           res.writeHead(204);
@@ -586,25 +725,54 @@ function createBrowserAccess({
       bytes.length > maxFrame
     )
       return false;
+    const lvh1 =
+      bytes.length > 11 &&
+      bytes[0] === 0x4c &&
+      bytes[1] === 0x56 &&
+      bytes[2] === 0x48 &&
+      bytes[3] === 0x31;
     const jpeg = bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255;
     const png = pngSignature.every((value, index) => bytes[index] === value);
-    if (!jpeg && !png) return false;
+    if (!lvh1 && !jpeg && !png) return false;
     if (
       [...active.viewers.values()].some((viewer) => viewer.state === 'approved')
     ) {
+      const now = Date.now();
+      if (lvh1) {
+        if ((bytes[4] & 0x01) !== 0) {
+          active.h264Keyframe = Buffer.from(bytes);
+          active.h264KeyframeAt = now;
+        }
+        if (active.screenSockets.size > 0) {
+          const packet = encodeWsBinaryFrame(bytes);
+          for (const { socket, viewer, codec } of active.screenSockets) {
+            if (
+              codec === 'h264' &&
+              viewer.state === 'approved' &&
+              !socket.destroyed &&
+              socket.writableLength < 128 * 1024
+            ) {
+              viewer.lastSeen = now;
+              socket.write(packet);
+            }
+          }
+        }
+        return true;
+      }
       active.frame = {
         bytes: Buffer.from(bytes),
         type: png ? 'image/png' : 'image/jpeg',
       };
-      active.frameAt = Date.now();
+      active.frameAt = now;
       active.frameSequence++;
       if (active.screenSockets.size > 0) {
         const packet = encodeWsBinaryFrame(active.frame.bytes);
-        for (const { socket, viewer } of active.screenSockets) {
+        for (const { socket, viewer, codec } of active.screenSockets) {
           if (
+            codec === 'jpeg' &&
             viewer.state === 'approved' &&
             !socket.destroyed &&
-            socket.writableLength < 2 * maxFrame
+            socket.writableLength === 0
           ) {
             viewer.lastSeen = active.frameAt;
             socket.write(packet);
@@ -613,6 +781,31 @@ function createBrowserAccess({
       }
     }
     return true;
+  }
+
+  function signal(sessionId, clientId, payload) {
+    if (
+      active?.kind !== 'screen' ||
+      active.id !== sessionId ||
+      typeof clientId !== 'string' ||
+      !payload ||
+      typeof payload !== 'object'
+    ) {
+      return false;
+    }
+    const text = JSON.stringify(payload);
+    if (Buffer.byteLength(text) > 65536) return false;
+    for (const client of active.screenSockets) {
+      if (
+        client.id === clientId &&
+        client.viewer.state === 'approved' &&
+        !client.socket.destroyed
+      ) {
+        client.socket.write(encodeWsTextFrame(text));
+        return true;
+      }
+    }
+    return false;
   }
 
   function extend(minutes = 10) {
@@ -632,7 +825,7 @@ function createBrowserAccess({
     return status();
   }
 
-  return { start, stop, extend, status, frame, decide };
+  return { start, stop, extend, status, frame, signal, decide };
 }
 
 module.exports = { createBrowserAccess };

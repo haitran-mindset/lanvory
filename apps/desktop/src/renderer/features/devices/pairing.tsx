@@ -112,15 +112,17 @@ function PairingApproval({ request, locked, error, onDecide }: {
   );
 }
 
-export function PairingPanel({ selection, onClearTarget, onNetwork, visible, onChange, onPaired }: {
+export function PairingPanel({ selection, onClearTarget, onResetTarget, onNetwork, visible, onChange, onPaired }: {
   selection: { revision: number; target?: PairingTarget };
   onClearTarget(): void;
+  onResetTarget?(): void;
   onNetwork(): void;
   visible: boolean;
   onChange(): void;
   onPaired(peer: { fingerprint: string; adapter: string; endpoint: string; label?: string }): void;
 }) {
   const { target, revision } = selection;
+  const [resetCount, setResetCount] = useState(0);
   const [sampledAt, setSampledAt] = useState(Date.now);
   const [pastedEndpoint, setPastedEndpoint] = useState<{ revision: number; value: string }>();
   const [connectionReady, setConnectionReady] = useState(false);
@@ -133,6 +135,12 @@ export function PairingPanel({ selection, onClearTarget, onNetwork, visible, onC
     message: string;
     tone: InlineNoticeTone;
   }>();
+  function resetPairingPanel() {
+    setPastedEndpoint(undefined);
+    setResetCount((value) => value + 1);
+    onResetTarget?.();
+  }
+
   function setMessage(message: string, tone: InlineNoticeTone = 'error') {
     setNotice({ message, tone });
   }
@@ -216,6 +224,7 @@ export function PairingPanel({ selection, onClearTarget, onNetwork, visible, onC
       const matched = await window.lanvory.matchTrustedPeer(adapter, endpoint);
       if (matched === fingerprint) {
         onPaired(route);
+        resetPairingPanel();
         setMessage('Already paired. Connection details updated.', 'success');
         return;
       }
@@ -235,7 +244,10 @@ export function PairingPanel({ selection, onClearTarget, onNetwork, visible, onC
       setRequestStarted(true);
       setMessage('Waiting for both devices to approve the request.', 'info');
       const result = await window.lanvory.startPairing(adapter, endpoint, fingerprint);
-      if (result === 'paired') onPaired(route);
+      if (result === 'paired') {
+        onPaired(route);
+        resetPairingPanel();
+      }
       setMessage(
         result === 'paired'
           ? 'Both devices saved trust.'
@@ -295,7 +307,10 @@ export function PairingPanel({ selection, onClearTarget, onNetwork, visible, onC
             ? 'The code did not match or the request is no longer available.'
             : 'Unable to cancel this pairing request. Try again.',
         );
-      if (ok && approved) onChange();
+      if (ok && approved) {
+        onChange();
+        resetPairingPanel();
+      }
     } catch {
       setDecisionError('Unable to submit the pairing decision.');
     } finally {
@@ -303,9 +318,10 @@ export function PairingPanel({ selection, onClearTarget, onNetwork, visible, onC
     }
   }
 
+  const formKey = `${revision}-${resetCount}`;
   const startForm = (
-    <form className="trust-form pairing-form" onSubmit={(event) => void start(event)}>
-      <PeerConnectionFields key={revision}
+    <form key={formKey} className="trust-form pairing-form" onSubmit={(event) => void start(event)}>
+      <PeerConnectionFields key={formKey}
         suggestedEndpoint={pastedEndpoint?.revision === revision ? pastedEndpoint.value : target?.endpoints[0]}
         endpoints={target?.endpoints} disabled={starting} onReady={setConnectionReady} />
       {!connectionReady && <button type="button" className="refresh" onClick={onNetwork}>Open Network settings</button>}
@@ -364,7 +380,7 @@ export function PairingPanel({ selection, onClearTarget, onNetwork, visible, onC
       })()}
       </dialog>
       {target ? (
-        <details className="pairing-card pairing-manual" key={revision} open>
+        <details className="pairing-card pairing-manual" key={formKey} open>
           <summary>Pair selected device <ChevronDown size={15} aria-hidden="true" /></summary>
           <article className="pairing-card">
             <div className="pairing-card-heading">
@@ -375,7 +391,7 @@ export function PairingPanel({ selection, onClearTarget, onNetwork, visible, onC
           </article>
         </details>
       ) : (
-        <details className="pairing-card pairing-manual" key={revision} open={revision > 0 || undefined}>
+        <details className="pairing-card pairing-manual" key={formKey} open={revision > 0 || undefined}>
           <summary>Pair by address <ChevronDown size={15} aria-hidden="true" /></summary>
           {startForm}
         </details>

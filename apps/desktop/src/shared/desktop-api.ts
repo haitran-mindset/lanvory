@@ -1,3 +1,13 @@
+export type BrowserSignalEvent =
+  | { type: 'rtc-join'; sessionId: string; clientId: string }
+  | { type: 'rtc-leave'; sessionId: string; clientId: string }
+  | {
+      type: 'rtc-signal';
+      sessionId: string;
+      clientId: string;
+      payload: { type: 'answer' | 'ice'; sdp?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit };
+    };
+
 export type BrowserSession = {
   id: string;
   kind: 'file' | 'screen' | 'service';
@@ -5,6 +15,9 @@ export type BrowserSession = {
   expiresAt: number;
   url: string;
   completed: number;
+  needsWebRtc?: boolean;
+  needsH264?: boolean;
+  needsJpeg?: boolean;
   viewers: { id: number; name: string; state: 'pending' | 'approved' | 'denied' }[];
 };
 
@@ -86,6 +99,8 @@ export interface DesktopApi {
   browserStop(): Promise<void>;
   browserViewer(sessionId: string, id: number, approve: boolean): Promise<BrowserSession | null>;
   browserFrame(id: string, bytes: Uint8Array): Promise<boolean>;
+  browserSignal(sessionId: string, clientId: string, payload: unknown): Promise<boolean>;
+  onBrowserSignal(callback: (message: BrowserSignalEvent) => void): () => void;
   browserCopy(): Promise<boolean>;
   selectFile(): Promise<string | string[] | null>;
   selectFolder(): Promise<string[] | null>;

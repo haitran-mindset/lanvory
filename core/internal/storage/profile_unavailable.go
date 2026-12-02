@@ -28,6 +28,10 @@ func SetPeerTrust(string, string, string, bool) error {
 	return errors.New("this build has no supported SQLite integration")
 }
 
+func RemoveTrustedPeer(string, string, string) error {
+	return errors.New("this build has no supported SQLite integration")
+}
+
 func IsTrustedPeer(string, string, string) (bool, error) {
 	return false, errors.New("this build has no supported SQLite integration")
 }

@@ -137,7 +137,13 @@ function createScreenViewer() {
       entry.window.webContents.send('lanvory:viewer-frame', entry.frame);
   }
 
-  return { open, update, reset };
+  function isOpen(id) {
+    return Boolean(
+      id && current && current.id === id && !current.window.isDestroyed(),
+    );
+  }
+
+  return { open, update, reset, isOpen };
 }
 
 module.exports = { createScreenViewer };

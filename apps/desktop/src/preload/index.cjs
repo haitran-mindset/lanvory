@@ -42,6 +42,12 @@ contextBridge.exposeInMainWorld('lanvory', {
   browserStop: () => ipcRenderer.invoke('lanvory:browser-stop'),
   browserViewer: (sessionId, id, approve) => ipcRenderer.invoke('lanvory:browser-viewer', sessionId, id, approve),
   browserFrame: (id, bytes) => ipcRenderer.invoke('lanvory:browser-frame', id, bytes),
+  browserSignal: (sessionId, clientId, payload) => ipcRenderer.invoke('lanvory:browser-signal', sessionId, clientId, payload),
+  onBrowserSignal: (callback) => {
+    const listener = (_event, message) => callback(message);
+    ipcRenderer.on('lanvory:browser-signal', listener);
+    return () => ipcRenderer.removeListener('lanvory:browser-signal', listener);
+  },
   browserCopy: () => ipcRenderer.invoke('lanvory:browser-copy'),
   selectFile: () => ipcRenderer.invoke('lanvory:select-file'),
   selectFolder: () => ipcRenderer.invoke('lanvory:select-folder'),

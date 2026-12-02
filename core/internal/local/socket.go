@@ -404,7 +404,7 @@ func handlerWithReceiverAndVerifier(device Device, dir string, receiver *drop.Re
 		if pairs != nil {
 			pairs.CancelPeer(fingerprint.String())
 		}
-		if err := storage.SetPeerTrust(dir, device.ID, fingerprint.String(), false); err != nil {
+		if err := storage.RemoveTrustedPeer(dir, device.ID, fingerprint.String()); err != nil {
 			http.Error(w, "Unable to revoke trusted peer", http.StatusServiceUnavailable)
 			return
 		}

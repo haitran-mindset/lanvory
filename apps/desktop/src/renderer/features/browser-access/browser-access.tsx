@@ -25,12 +25,88 @@ import { ScreenSourcePicker } from '../screen-sharing/screen-source-picker';
 import './browser-access.css';
 
 const streamPresets = {
-  auto: { width: 2560, height: 1664, quality: 0.91, interval: 72 },
-  text: { width: 3840, height: 2560, quality: 0.96, interval: 135 },
-  motion: { width: 1920, height: 1200, quality: 0.86, interval: 50 },
+  auto: {
+    width: 2560,
+    height: 1600,
+    interval: 33,
+    bitrate: 6_000_000,
+    jpegWidth: 1920,
+    jpegHeight: 1200,
+    jpegQuality: 0.86,
+    jpegInterval: 38,
+  },
+  text: {
+    width: 3840,
+    height: 2560,
+    interval: 50,
+    bitrate: 8_000_000,
+    jpegWidth: 2560,
+    jpegHeight: 1600,
+    jpegQuality: 0.92,
+    jpegInterval: 60,
+  },
+  motion: {
+    width: 1920,
+    height: 1200,
+    interval: 18,
+    bitrate: 8_000_000,
+    jpegWidth: 1600,
+    jpegHeight: 1000,
+    jpegQuality: 0.78,
+    jpegInterval: 22,
+  },
 };
 type StreamMode = keyof typeof streamPresets;
 const browserFrameLimit = 3 * 1024 * 1024;
+
+function packLVH1(
+  keyframe: boolean,
+  width: number,
+  height: number,
+  description: Uint8Array | undefined,
+  data: Uint8Array,
+): Uint8Array {
+  const descLen = description?.byteLength ?? 0;
+  const out = new Uint8Array(11 + descLen + data.byteLength);
+  const view = new DataView(out.buffer);
+  out[0] = 0x4c;
+  out[1] = 0x56;
+  out[2] = 0x48;
+  out[3] = 0x31;
+  out[4] = keyframe ? 0x01 : 0x00;
+  view.setUint16(5, width, false);
+  view.setUint16(7, height, false);
+  view.setUint16(9, descLen, false);
+  if (description && descLen > 0) out.set(description, 11);
+  out.set(data, 11 + descLen);
+  return out;
+}
+
+async function probeH264EncoderConfig(
+  width: number,
+  height: number,
+  bitrate: number,
+  framerate: number,
+): Promise<VideoEncoderConfig | null> {
+  if (typeof VideoEncoder !== 'function') return null;
+  for (const codec of ['avc1.42002a', 'avc1.42001f']) {
+    for (const hardwareAcceleration of ['prefer-hardware', 'no-preference'] as const) {
+      const config: VideoEncoderConfig = {
+        codec,
+        width,
+        height,
+        bitrate,
+        framerate,
+        latencyMode: 'realtime',
+        hardwareAcceleration,
+        avc: { format: 'avc' },
+      };
+      const support = await VideoEncoder.isConfigSupported(config).catch(() => null);
+      if (support?.supported) return config;
+    }
+  }
+  return null;
+}
 
 export function BrowserAccess({
   lanActive,
@@ -70,6 +146,29 @@ export function BrowserAccess({
   const hasViewer = session?.viewers.some(
     (viewer) => viewer.state === 'approved',
   );
+  const needsWebRtcRef = useRef(false);
+  needsWebRtcRef.current = Boolean(session?.needsWebRtc);
+  const needsH264Ref = useRef(false);
+  needsH264Ref.current = Boolean(session?.needsH264);
+  const needsJpegRef = useRef(false);
+  needsJpegRef.current = Boolean(session?.needsJpeg);
+  const rtcSendersRef = useRef<Set<RTCRtpSender>>(new Set());
+  const streamModeRef = useRef<StreamMode>(streamMode);
+  streamModeRef.current = streamMode;
+
+  function applyRtcPreset(sender: RTCRtpSender, mode: StreamMode) {
+    const params = sender.getParameters();
+    params.degradationPreference =
+      mode === 'motion'
+        ? 'maintain-framerate'
+        : mode === 'text'
+          ? 'maintain-resolution'
+          : 'balanced';
+    if (params.encodings?.length) {
+      params.encodings[0].maxBitrate = streamPresets[mode].bitrate;
+    }
+    void sender.setParameters(params).catch(() => {});
+  }
 
   function releaseCapture() {
     if (!capture.current) return;
@@ -132,6 +231,116 @@ export function BrowserAccess({
   }, [url]);
 
   useEffect(() => {
+    const track = capture.current?.getVideoTracks()[0];
+    if (track && 'contentHint' in track) {
+      track.contentHint =
+        streamMode === 'text' ? 'text' : streamMode === 'motion' ? 'motion' : 'detail';
+    }
+    for (const sender of rtcSendersRef.current) {
+      applyRtcPreset(sender, streamMode);
+    }
+  }, [streamMode, sessionId]);
+
+  useEffect(() => {
+    if (!sessionId) return;
+    const peers = new Map<
+      string,
+      { pc: RTCPeerConnection; sender: RTCRtpSender; pendingIce: RTCIceCandidateInit[] }
+    >();
+
+    const closePeer = (clientId: string) => {
+      const entry = peers.get(clientId);
+      if (!entry) return;
+      peers.delete(clientId);
+      rtcSendersRef.current.delete(entry.sender);
+      entry.pc.close();
+    };
+
+    const unsub = window.lanvory.onBrowserSignal((msg) => {
+      if (msg.sessionId !== sessionId) return;
+      if (msg.type === 'rtc-leave') {
+        closePeer(msg.clientId);
+        return;
+      }
+      if (msg.type === 'rtc-join') {
+        closePeer(msg.clientId);
+        const stream = capture.current;
+        const track = stream?.getVideoTracks()[0];
+        if (!stream || !track) return;
+        const mode = streamModeRef.current;
+        if ('contentHint' in track) {
+          track.contentHint =
+            mode === 'text' ? 'text' : mode === 'motion' ? 'motion' : 'detail';
+        }
+        const pc = new RTCPeerConnection({ iceServers: [] });
+        const sender = pc.addTrack(track, stream);
+        rtcSendersRef.current.add(sender);
+        applyRtcPreset(sender, mode);
+        const entry = { pc, sender, pendingIce: [] as RTCIceCandidateInit[] };
+        peers.set(msg.clientId, entry);
+        pc.onicecandidate = (event) => {
+          if (event.candidate) {
+            void window.lanvory
+              .browserSignal(sessionId, msg.clientId, {
+                type: 'ice',
+                candidate: event.candidate,
+              })
+              .catch(() => {});
+          }
+        };
+        pc.onconnectionstatechange = () => {
+          if (
+            pc.connectionState === 'failed' ||
+            pc.connectionState === 'closed'
+          ) {
+            closePeer(msg.clientId);
+          }
+        };
+        void pc
+          .createOffer()
+          .then((offer) => pc.setLocalDescription(offer))
+          .then(() => {
+            if (peers.get(msg.clientId)?.pc === pc && pc.localDescription) {
+              return window.lanvory.browserSignal(sessionId, msg.clientId, {
+                type: 'offer',
+                sdp: pc.localDescription,
+              });
+            }
+          })
+          .catch(() => closePeer(msg.clientId));
+        return;
+      }
+      if (msg.type === 'rtc-signal') {
+        const entry = peers.get(msg.clientId);
+        if (!entry) return;
+        const { pc, pendingIce } = entry;
+        if (msg.payload.type === 'answer' && msg.payload.sdp) {
+          void pc
+            .setRemoteDescription(msg.payload.sdp)
+            .then(async () => {
+              for (const cand of pendingIce) {
+                await pc.addIceCandidate(cand).catch(() => {});
+              }
+              pendingIce.length = 0;
+            })
+            .catch(() => closePeer(msg.clientId));
+        } else if (msg.payload.type === 'ice' && msg.payload.candidate) {
+          if (pc.remoteDescription) {
+            void pc.addIceCandidate(msg.payload.candidate).catch(() => {});
+          } else {
+            pendingIce.push(msg.payload.candidate);
+          }
+        }
+      }
+    });
+
+    return () => {
+      unsub();
+      for (const clientId of [...peers.keys()]) closePeer(clientId);
+    };
+  }, [sessionId]);
+
+  useEffect(() => {
     if (!sessionId || !hasViewer || !video.current) return;
     const id = sessionId;
     const input = video.current;
@@ -149,45 +358,128 @@ export function BrowserAccess({
     let timer: ReturnType<typeof setTimeout>;
     let failures = 0;
     const preset = streamPresets[streamMode];
+    let h264Encoder: VideoEncoder | undefined;
+    let h264Size = '';
+    let h264Failed = false;
+    let h264FrameCount = 0;
+    let latestDescription: Uint8Array | undefined;
+
+    async function ensureH264Encoder(width: number, height: number) {
+      if (h264Failed) return false;
+      const sizeKey = `${width}x${height}`;
+      if (h264Encoder && h264Encoder.state === 'configured' && h264Size === sizeKey) {
+        return true;
+      }
+      h264Encoder?.close();
+      h264Encoder = undefined;
+      h264Size = sizeKey;
+      h264FrameCount = 0;
+      latestDescription = undefined;
+      const fps = Math.max(10, Math.round(1000 / preset.interval));
+      const config = await probeH264EncoderConfig(width, height, preset.bitrate, fps);
+      if (!current) return false;
+      if (!config) {
+        h264Failed = true;
+        return false;
+      }
+      h264Encoder = new VideoEncoder({
+        output: (chunk, metadata) => {
+          if (!current) return;
+          if (metadata?.decoderConfig?.description) {
+            const rawDesc = metadata.decoderConfig.description;
+            latestDescription = ArrayBuffer.isView(rawDesc)
+              ? new Uint8Array(rawDesc.buffer, rawDesc.byteOffset, rawDesc.byteLength)
+              : new Uint8Array(rawDesc);
+          }
+          const data = new Uint8Array(chunk.byteLength);
+          chunk.copyTo(data);
+          const isKey = chunk.type === 'key';
+          const packet = packLVH1(
+            isKey,
+            width,
+            height,
+            isKey ? latestDescription : undefined,
+            data,
+          );
+          if (packet.byteLength <= browserFrameLimit) {
+            void window.lanvory.browserFrame(id, packet).catch(() => {});
+          }
+        },
+        error: () => {
+          h264Failed = true;
+        },
+      });
+      h264Encoder.configure(config);
+      return true;
+    }
+
     async function tick() {
       const started = performance.now();
+      const wantWebRtc = needsWebRtcRef.current;
+      const wantH264 = needsH264Ref.current;
+      const wantJpeg = needsJpegRef.current || (!wantH264 && !wantWebRtc);
       try {
         if (input.videoWidth && input.videoHeight) {
-          const scale = Math.min(
-            1,
-            preset.width / input.videoWidth,
-            preset.height / input.videoHeight,
-          );
-          function draw(factor: number) {
-            const width = Math.max(1, Math.round(input.videoWidth * factor));
-            const height = Math.max(1, Math.round(input.videoHeight * factor));
-            if (canvas.width !== width || canvas.height !== height) {
-              canvas.width = width;
-              canvas.height = height;
-            }
-            drawing.drawImage(input, 0, 0, width, height);
-          }
-          const encode = (type: string, quality?: number) =>
-            new Promise<Blob | null>((resolve) =>
-              canvas.toBlob(resolve, type, quality),
+          let h264Ready = false;
+          if (wantH264) {
+            const scale = Math.min(
+              1,
+              preset.width / input.videoWidth,
+              preset.height / input.videoHeight,
             );
-          draw(scale);
-          let frame = streamMode === 'text' ? await encode('image/png') : null;
-          if (current && (!frame || frame.size > browserFrameLimit)) {
-            frame = await encode('image/jpeg', preset.quality);
+            const targetW = Math.max(2, Math.round(input.videoWidth * scale) & ~1);
+            const targetH = Math.max(2, Math.round(input.videoHeight * scale) & ~1);
+            h264Ready = await ensureH264Encoder(targetW, targetH);
+            if (!current) return;
+            if (h264Ready && h264Encoder && h264Encoder.state === 'configured') {
+              if (h264Encoder.encodeQueueSize < 4) {
+                const vf = new VideoFrame(input, {
+                  timestamp: Math.round(performance.now() * 1000),
+                });
+                try {
+                  h264Encoder.encode(vf, { keyFrame: h264FrameCount % 60 === 0 });
+                  h264FrameCount++;
+                } finally {
+                  vf.close();
+                }
+              }
+              failures = 0;
+            }
           }
-          if (current && frame && frame.size > browserFrameLimit) {
-            draw(scale * 0.75);
-            frame = await encode('image/jpeg', preset.quality);
+          if (wantJpeg || (wantH264 && !h264Ready)) {
+            const jpegScale = Math.min(
+              1,
+              preset.jpegWidth / input.videoWidth,
+              preset.jpegHeight / input.videoHeight,
+            );
+            function draw(factor: number) {
+              const width = Math.max(1, Math.round(input.videoWidth * factor));
+              const height = Math.max(1, Math.round(input.videoHeight * factor));
+              if (canvas.width !== width || canvas.height !== height) {
+                canvas.width = width;
+                canvas.height = height;
+              }
+              drawing.drawImage(input, 0, 0, width, height);
+            }
+            const encode = (type: string, quality?: number) =>
+              new Promise<Blob | null>((resolve) =>
+                canvas.toBlob(resolve, type, quality),
+              );
+            draw(jpegScale);
+            let frame = await encode('image/jpeg', preset.jpegQuality);
+            if (current && frame && frame.size > browserFrameLimit) {
+              draw(jpegScale * 0.75);
+              frame = await encode('image/jpeg', preset.jpegQuality);
+            }
+            if (!current) return;
+            if (!frame || frame.size > browserFrameLimit)
+              throw new Error('Could not encode frame');
+            const bytes = new Uint8Array(await frame.arrayBuffer());
+            if (!current) return;
+            if (!(await window.lanvory.browserFrame(id, bytes)))
+              throw new Error('Could not send frame');
+            failures = 0;
           }
-          if (!current) return;
-          if (!frame || frame.size > browserFrameLimit)
-            throw new Error('Could not encode frame');
-          const bytes = new Uint8Array(await frame.arrayBuffer());
-          if (!current) return;
-          if (!(await window.lanvory.browserFrame(id, bytes)))
-            throw new Error('Could not send frame');
-          failures = 0;
         }
       } catch {
         if (!current) return;
@@ -200,16 +492,24 @@ export function BrowserAccess({
           return;
         }
       }
-      if (current)
+      if (current) {
+        const nextInterval =
+          wantWebRtc && !wantH264 && !wantJpeg
+            ? 250
+            : wantH264 && !wantJpeg
+              ? preset.interval
+              : preset.jpegInterval;
         timer = setTimeout(
           () => void tick(),
-          Math.max(12, preset.interval - (performance.now() - started)),
+          Math.max(0, nextInterval - (performance.now() - started)),
         );
+      }
     }
     void tick();
     return () => {
       current = false;
       clearTimeout(timer);
+      h264Encoder?.close();
     };
   }, [hasViewer, sessionId, streamMode]);
 
@@ -256,7 +556,7 @@ export function BrowserAccess({
           width: { ideal: 3840 },
           height: { ideal: 2560 },
           resizeMode: 'none',
-          frameRate: { ideal: 30, max: 30 },
+          frameRate: { ideal: 60, max: 60 },
         };
         const stream = await navigator.mediaDevices.getDisplayMedia({
           video: videoConstraints,

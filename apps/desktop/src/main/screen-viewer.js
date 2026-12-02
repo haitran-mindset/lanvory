@@ -1,6 +1,8 @@
 const image = document.getElementById('frame');
 const regionCanvas = document.getElementById('region-frame');
+const regionCtx = regionCanvas.getContext('2d', { alpha: false });
 const dimensions = document.getElementById('dimensions');
+const streamCodec = document.getElementById('stream-codec');
 const waiting = document.getElementById('waiting');
 const fullscreen = document.getElementById('fullscreen');
 let isFullscreen = false;
@@ -11,6 +13,17 @@ let previousRegion;
 let h264Decoder;
 let h264DecoderConfigured = false;
 let h264DecoderSize = '';
+let lastDimText = '';
+let lastCodecText = '';
+const h264Queue = [];
+let h264Draining = false;
+
+function setCodecBadge(codec, label) {
+  if (!streamCodec || lastCodecText === label) return;
+  lastCodecText = label;
+  streamCodec.dataset.codec = codec;
+  streamCodec.textContent = label;
+}
 
 function parseLVH1(base64Data) {
   const binary = atob(base64Data);
@@ -60,12 +73,16 @@ async function drawH264(frameB64, baseB64) {
         try {
           if (regionCanvas.width !== decodedFrame.displayWidth) regionCanvas.width = decodedFrame.displayWidth;
           if (regionCanvas.height !== decodedFrame.displayHeight) regionCanvas.height = decodedFrame.displayHeight;
-          const ctx = regionCanvas.getContext('2d', { alpha: false });
-          ctx?.drawImage(decodedFrame, 0, 0);
+          regionCtx?.drawImage(decodedFrame, 0, 0);
           image.hidden = true;
           regionCanvas.hidden = false;
           waiting.hidden = true;
-          dimensions.textContent = `${decodedFrame.displayWidth} × ${decodedFrame.displayHeight}`;
+          setCodecBadge('h264', 'H.264 · WebCodecs');
+          const dimText = `${decodedFrame.displayWidth} × ${decodedFrame.displayHeight}`;
+          if (lastDimText !== dimText) {
+            lastDimText = dimText;
+            dimensions.textContent = dimText;
+          }
         } finally {
           decodedFrame.close();
         }
@@ -103,7 +120,19 @@ async function drawH264(frameB64, baseB64) {
     timestamp: Math.round(performance.now() * 1000),
     data: parsed.data,
   }));
-  await h264Decoder.flush();
+}
+
+async function drainH264Queue() {
+  if (h264Draining) return;
+  h264Draining = true;
+  try {
+    while (h264Queue.length > 0) {
+      const item = h264Queue.shift();
+      await drawH264(item.frame, item.baseFrame).catch(() => {});
+    }
+  } finally {
+    h264Draining = false;
+  }
 }
 
 async function draw() {
@@ -167,6 +196,7 @@ async function draw() {
           regionCanvas.hidden = false;
         }
         waiting.hidden = true;
+        setCodecBadge('jpeg', mime === 'image/png' ? 'PNG' : 'JPEG');
         dimensions.textContent = `${next.naturalWidth} × ${next.naturalHeight}`;
       } catch {
         // A later frame can replace an invalid image.
@@ -178,6 +208,16 @@ async function draw() {
 }
 
 window.screenViewer.onFrame((frame) => {
+  const rawFrame = typeof frame === 'string' ? frame : frame?.frame;
+  if (typeof rawFrame === 'string' && rawFrame.startsWith('TFZIM')) {
+    if (h264Queue.length > 60) h264Queue.length = 0;
+    h264Queue.push({
+      frame: rawFrame,
+      baseFrame: typeof frame === 'string' ? undefined : frame?.baseFrame,
+    });
+    void drainH264Queue();
+    return;
+  }
   latest = frame;
   void draw();
 });

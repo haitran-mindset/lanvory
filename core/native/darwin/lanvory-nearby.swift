@@ -117,8 +117,8 @@ final class P2PBridgeSession {
 
 final class NearbyController: NSObject, CBCentralManagerDelegate, CBPeripheralManagerDelegate {
     private let queue = DispatchQueue(label: "lanvory.nearby.queue")
-    private var central: CBCentralManager!
-    private var peripheral: CBPeripheralManager!
+    private var central: CBCentralManager?
+    private var peripheral: CBPeripheralManager?
     private var p2pListener: NWListener?
     private var p2pBrowser: NWBrowser?
     private var bridgeSessions: [String: P2PBridgeSession] = [:]
@@ -134,8 +134,32 @@ final class NearbyController: NSObject, CBCentralManagerDelegate, CBPeripheralMa
 
     override init() {
         super.init()
-        central = CBCentralManager(delegate: self, queue: queue, options: [CBCentralManagerOptionShowPowerAlertKey: false])
-        peripheral = CBPeripheralManager(delegate: self, queue: queue, options: [CBPeripheralManagerOptionShowPowerAlertKey: false])
+    }
+
+    private func ensureCentral() -> CBCentralManager {
+        if let existing = central { return existing }
+        let created = CBCentralManager(delegate: self, queue: queue, options: [CBCentralManagerOptionShowPowerAlertKey: true])
+        central = created
+        return created
+    }
+
+    private func ensurePeripheral() -> CBPeripheralManager {
+        if let existing = peripheral { return existing }
+        let created = CBPeripheralManager(delegate: self, queue: queue, options: [CBPeripheralManagerOptionShowPowerAlertKey: true])
+        peripheral = created
+        return created
+    }
+
+    private func currentBluetoothState() -> String {
+        if let c = central {
+            return bluetoothStateString(c.state)
+        }
+        switch CBManager.authorization {
+        case .denied, .restricted:
+            return "unauthorized"
+        default:
+            return "unknown"
+        }
     }
 
     func bluetoothStateString(_ state: CBManagerState) -> String {
@@ -152,8 +176,8 @@ final class NearbyController: NSObject, CBCentralManagerDelegate, CBPeripheralMa
     func emitStatus() {
         emitJSON([
             "event": "status",
-            "bluetoothState": bluetoothStateString(central.state),
-            "advertising": wantAdvertise && peripheral.isAdvertising,
+            "bluetoothState": currentBluetoothState(),
+            "advertising": wantAdvertise && (peripheral?.isAdvertising == true),
             "scanning": isScanning,
             "p2pListening": p2pListener != nil
         ])
@@ -227,7 +251,7 @@ final class NearbyController: NSObject, CBCentralManagerDelegate, CBPeripheralMa
     }
 
     private func applyAdvertising() {
-        peripheral.stopAdvertising()
+        peripheral?.stopAdvertising()
         p2pListener?.service = nil
         p2pListener?.cancel()
         p2pListener = nil
@@ -237,9 +261,10 @@ final class NearbyController: NSObject, CBCentralManagerDelegate, CBPeripheralMa
         let currentServiceName = advTag.isEmpty ? advName : "\(advName)-\(advTag)"
         selfServiceName = currentServiceName
 
-        if peripheral.state == .poweredOn {
+        let p = ensurePeripheral()
+        if p.state == .poweredOn {
             let localLabel = advTag.isEmpty ? advName : "\(advName)#\(advTag)"
-            peripheral.startAdvertising([
+            p.startAdvertising([
                 CBAdvertisementDataServiceUUIDsKey: [lanvoryServiceUUID],
                 CBAdvertisementDataLocalNameKey: String(localLabel.prefix(26))
             ])
@@ -269,8 +294,9 @@ final class NearbyController: NSObject, CBCentralManagerDelegate, CBPeripheralMa
         discoveredP2P.removeAll()
         isScanning = true
 
-        if central.state == .poweredOn {
-            central.scanForPeripherals(withServices: [lanvoryServiceUUID], options: [CBCentralManagerScanOptionAllowDuplicatesKey: false])
+        let c = ensureCentral()
+        if c.state == .poweredOn {
+            c.scanForPeripherals(withServices: [lanvoryServiceUUID], options: [CBCentralManagerScanOptionAllowDuplicatesKey: false])
         }
 
         let browseParams = NWParameters.tcp
@@ -321,7 +347,7 @@ final class NearbyController: NSObject, CBCentralManagerDelegate, CBPeripheralMa
             emitJSON([
                 "event": "scan_result",
                 "requestId": requestId,
-                "bluetoothState": self.bluetoothStateString(self.central.state),
+                "bluetoothState": self.currentBluetoothState(),
                 "peers": encoded
             ])
         }
@@ -329,19 +355,25 @@ final class NearbyController: NSObject, CBCentralManagerDelegate, CBPeripheralMa
 
     private func stopScan() {
         isScanning = false
-        if central.state == .poweredOn {
-            central.stopScan()
+        if let c = central, c.state == .poweredOn {
+            c.stopScan()
         }
         p2pBrowser?.cancel()
         p2pBrowser = nil
     }
 
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
+        if isScanning && central.state == .poweredOn {
+            central.scanForPeripherals(withServices: [lanvoryServiceUUID], options: [CBCentralManagerScanOptionAllowDuplicatesKey: false])
+        }
         emitStatus()
     }
 
     func peripheralManagerDidUpdateState(_ peripheral: CBPeripheralManager) {
-        if wantAdvertise && peripheral.state == .poweredOn {
+        if peripheral.state == .poweredOff || peripheral.state == .unauthorized || peripheral.state == .unsupported {
+            wantAdvertise = false
+            applyAdvertising()
+        } else if wantAdvertise && peripheral.state == .poweredOn {
             applyAdvertising()
         }
         emitStatus()

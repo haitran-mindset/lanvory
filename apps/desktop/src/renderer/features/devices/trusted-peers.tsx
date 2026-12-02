@@ -14,13 +14,14 @@ const peersSchema = z.array(z.object({
 
 type Peers = z.infer<typeof peersSchema>;
 
-export function TrustedPeers({ ownerId, externalRevision = 0, visible = true, routes, recentPairing, scanRevision = 0 }: {
+export function TrustedPeers({ ownerId, externalRevision = 0, visible = true, routes, recentPairing, scanRevision = 0, onRemoved }: {
   ownerId: string;
   externalRevision?: number;
   visible?: boolean;
   routes?: Record<string, PeerRoute>;
   recentPairing?: PeerRoute;
   scanRevision?: number;
+  onRemoved?(fingerprint: string): void;
 }) {
   const { notify } = useNotifications();
   const [peers, setPeers] = useState<Peers | null>();
@@ -61,6 +62,10 @@ export function TrustedPeers({ ownerId, externalRevision = 0, visible = true, ro
 
   const [searchQuery, setSearchQuery] = useState('');
   const [names, setNames] = useState(() => readPairedNames(ownerId));
+
+  useEffect(() => {
+    setNames(readPairedNames(ownerId));
+  }, [ownerId, externalRevision, recentPairing]);
 
   async function copyPeerValue(fingerprint: string, field: 'id' | 'address', value: string) {
     try {
@@ -132,8 +137,20 @@ export function TrustedPeers({ ownerId, externalRevision = 0, visible = true, ro
       const saved = await action();
       if (saved) {
         if (pendingRevoke) {
-          setPeers((items) => items?.filter((item) => item.fingerprint !== pendingRevoke));
-          setPairingChecks(({ [pendingRevoke]: removed, ...checks }) => checks);
+          const removedId = pendingRevoke;
+          setPeers((items) => items?.filter((item) => item.fingerprint !== removedId));
+          setPairingChecks(({ [removedId]: _removed, ...checks }) => checks);
+          setNames((previous) => {
+            if (!(removedId in previous)) return previous;
+            const { [removedId]: _removedName, ...rest } = previous;
+            try {
+              writePairedNames(ownerId, rest);
+            } catch {
+              // Ignore storage quota errors during cleanup.
+            }
+            return rest;
+          });
+          onRemoved?.(removedId);
         }
         setPendingRevoke(undefined);
         setRevision((current) => current + 1);

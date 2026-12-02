@@ -321,6 +321,7 @@ export function ScreenSession({
     url: string;
     width: number;
     height: number;
+    codec?: 'JPEG' | 'PNG';
     patch?: { url: string; region: Region };
   }>();
   const [videoDims, setVideoDims] = useState<{
@@ -715,6 +716,7 @@ export function ScreenSession({
               url,
               width: nextImage.naturalWidth,
               height: nextImage.naturalHeight,
+              codec: frame.startsWith('iVBORw0KGgo') ? 'PNG' : 'JPEG',
               patch,
             });
           } finally {
@@ -1302,9 +1304,17 @@ export function ScreenSession({
       {(image || videoDims) && (
         <div className="screen-viewer">
           <div className="screen-viewer-toolbar">
-            <span>
-              {(videoDims ?? image)?.width} × {(videoDims ?? image)?.height}
-            </span>
+            <div className="screen-viewer-meta">
+              <span>
+                {(videoDims ?? image)?.width} × {(videoDims ?? image)?.height}
+              </span>
+              <span
+                className="screen-codec-pill"
+                data-codec={videoDims ? 'h264' : 'jpeg'}
+              >
+                {videoDims ? 'H.264 · WebCodecs' : (image?.codec ?? 'JPEG')}
+              </span>
+            </div>
             {session?.direction === 'view' && (
               <button
                 type="button"

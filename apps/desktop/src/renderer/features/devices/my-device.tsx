@@ -57,16 +57,16 @@ export function MyDevice({ response, retrying, onRetry, incomingPairingEnabled, 
         {device && onRename && (
           <button
             type="button"
-            className="refresh"
+            className="refresh my-device-rename-btn"
             aria-label="Rename this device"
+            title="Rename this device"
             onClick={() => {
               setNameInput(device.name);
               setRenameError('');
               renameDialog.current?.showModal();
             }}
           >
-            <Pencil size={14} aria-hidden="true" />
-            <span>Rename</span>
+            <Pencil size={15} aria-hidden="true" />
           </button>
         )}
         <button

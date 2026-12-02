@@ -16,7 +16,8 @@ body {
   margin: 0;
 }
 header,
-.actions {
+.actions,
+.viewer-meta {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -29,9 +30,25 @@ header {
   padding: 8px 12px;
 }
 #dimensions {
-  margin-inline-start: 8px;
   color: #a9b8b1;
   font-variant-numeric: tabular-nums;
+}
+#stream-codec:not(:empty) {
+  padding: 2px 8px;
+  border: 1px solid #34423d;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+}
+#stream-codec[data-codec='h264'] {
+  border-color: #2f7d57;
+  background: rgba(83, 232, 154, 0.14);
+  color: #9bf3c2;
+}
+#stream-codec[data-codec='jpeg'] {
+  border-color: #84693a;
+  background: rgba(243, 196, 126, 0.12);
+  color: #f6e7cb;
 }
 button {
   min-height: 32px;

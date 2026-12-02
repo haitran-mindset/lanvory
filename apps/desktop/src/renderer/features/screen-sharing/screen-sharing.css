@@ -161,6 +161,29 @@
   font-size: 0.78rem;
   font-variant-numeric: tabular-nums;
 }
+.screen-viewer-meta {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.screen-codec-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+.screen-codec-pill[data-codec='h264'] {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+  color: #9bf3c2;
+}
+.screen-codec-pill[data-codec='jpeg'] {
+  border-color: color-mix(in srgb, #f3c47e 45%, var(--line));
+  background: color-mix(in srgb, #f3c47e 10%, var(--surface));
+  color: #f6e7cb;
+}
 .screen-viewer-open {
   padding: 5px 11px;
   border: 1px solid var(--action-line);

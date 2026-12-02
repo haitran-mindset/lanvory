@@ -236,6 +236,23 @@ function AppContent({
     });
   }
 
+  function removePeerData(fingerprint: string) {
+    if (!identity) return;
+    const owner = identity.id;
+    const existingNames = readPairedNames(owner);
+    if (fingerprint in existingNames) {
+      const { [fingerprint]: _removedName, ...restNames } = existingNames;
+      writePairedNames(owner, restNames);
+    }
+    setRouteState((previous) => {
+      const routes = previous?.owner === owner ? previous.routes : savedRoutes;
+      if (!(fingerprint in routes)) return previous;
+      const { [fingerprint]: _removedRoute, ...restRoutes } = routes;
+      return { owner, routes: restRoutes };
+    });
+    setTrustRevision((value) => value + 1);
+  }
+
   function clearP2PRoute(fingerprint: string) {
     if (!identity) return;
     const fallback = savedRoutes[fingerprint];
@@ -248,8 +265,51 @@ function AppContent({
     setRouteState({ owner: identity.id, routes: next });
   }
   const [pairingTarget, setPairingTarget] = useState<{ revision: number; target?: PairingTarget }>({ revision: 0 });
+
+  useEffect(() => {
+    if (page !== 'Devices') {
+      setPairingTarget((prev) =>
+        prev.revision === 0 && !prev.target ? prev : { revision: 0 },
+      );
+    }
+  }, [page]);
   const [trustRevision, setTrustRevision] = useState(0);
   const [paletteOpen, setPaletteOpen] = useState(false);
+
+  useEffect(() => {
+    if (!identity) return;
+    let active = true;
+    const owner = identity.id;
+    void window.lanvory
+      .trustedPeers()
+      .then((raw) => {
+        if (!active) return;
+        const parsed = trustedRows.safeParse(raw);
+        if (!parsed.success) return;
+        const trustedSet = new Set(parsed.data.map((item) => item.fingerprint));
+        const existingNames = readPairedNames(owner);
+        const prunedNames = Object.fromEntries(
+          Object.entries(existingNames).filter(([fp]) => trustedSet.has(fp)),
+        );
+        if (Object.keys(prunedNames).length !== Object.keys(existingNames).length) {
+          writePairedNames(owner, prunedNames);
+        }
+        setRouteState((previous) => {
+          const currentRoutes = previous?.owner === owner ? previous.routes : savedRoutes;
+          const nextRoutes = Object.fromEntries(
+            Object.entries(currentRoutes).filter(([fp]) => trustedSet.has(fp)),
+          );
+          if (Object.keys(nextRoutes).length === Object.keys(currentRoutes).length) {
+            return previous;
+          }
+          return { owner, routes: nextRoutes };
+        });
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [identity?.id, savedRoutes, trustRevision]);
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -538,11 +598,13 @@ function AppContent({
         ) : page === 'Activity & Insights' ? <Suspense fallback={<p role='status'>Loading activity…</p>}><ActivityInsights key={identity?.id} active={windowVisible && Boolean(identity)} routes={peerRoutes} names={identity ? readPairedNames(identity.id) : {}} /></Suspense> : page === 'Network' ? <NetworkPanel visible={windowVisible} deviceName={identity?.name} routes={peerRoutes} onRoute={rememberRoute} /> : page === 'Sync' ? <SyncPanel visible={windowVisible} ownerId={identity?.id} routes={peerRoutes} onRoute={rememberRoute} screenSessionActive={screenSessionActive} /> : page === 'Live Resources' ? <MountsPanel visible={windowVisible} ownerId={identity?.id} routes={peerRoutes} onRoute={rememberRoute} /> : page === 'Services' ? <Services key={identity?.id} ownerId={identity?.id} visible={windowVisible} routes={peerRoutes} onPair={findDeviceToPair} onRoute={rememberRoute} /> : page === 'Sharing' || page === 'Screen Sharing' || page === 'Browser Access' ? null : (
           <DevicesPage incomingPairingEnabled={listener?.pairing === true} response={response} retrying={retrying} visible={windowVisible} scanRevision={scanRevision}
             nearbyCount={nearbyCount} counts={counts} trustRevision={trustRevision} pairingTarget={pairingTarget} routes={peerRoutes}
-            onDiscover={discover} onShare={() => navigate('Sharing')} onServices={() => navigate('Services')} onNetwork={() => navigate('Network')} onRetry={() => void retry()}
+            onDiscover={discover} onServices={() => navigate('Services')} onNetwork={() => navigate('Network')} onRetry={() => void retry()}
             onRename={renameDevice}
             onCount={setNearbyCount} onSelectPeer={(target) => setPairingTarget(({ revision }) => ({ revision: revision + 1, target }))}
             onClearTarget={() => setPairingTarget(({ revision }) => ({ revision: revision + 1 }))}
+            onResetTarget={() => setPairingTarget({ revision: 0 })}
             onPaired={rememberRoute}
+            onRemoved={removePeerData}
             onTrustChange={() => setTrustRevision((value) => value + 1)} />
         )}
         {openedSharing && <div hidden={page !== 'Sharing'}><Sharing ownerId={identity?.id} onPendingFilesChange={setPendingFiles} visible={windowVisible && page === 'Sharing'} routes={peerRoutes} onPair={findDeviceToPair} onRoute={rememberRoute} onClearP2PRoute={clearP2PRoute} /></div>}

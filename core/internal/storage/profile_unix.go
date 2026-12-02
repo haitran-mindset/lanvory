@@ -408,6 +408,47 @@ func SetPeerTrust(dir, owner, fingerprint string, trusted bool) error {
 	return nil
 }
 
+// RemoveTrustedPeer deletes a paired peer and all peer-scoped state (grants, audit events, and transfers).
+func RemoveTrustedPeer(dir, owner, fingerprint string) error {
+	db, err := openState(dir)
+	if err != nil {
+		return err
+	}
+	defer closeState(db)
+	if err := command(db, "BEGIN IMMEDIATE"); err != nil {
+		return err
+	}
+	defer command(db, "ROLLBACK")
+	for _, query := range []string{
+		"DELETE FROM trusted_peers WHERE owner_id = ? AND fingerprint = ?",
+		"DELETE FROM peer_grants WHERE owner_id = ? AND fingerprint = ?",
+		"DELETE FROM permission_events WHERE owner_id = ? AND fingerprint = ?",
+		"DELETE FROM transfers WHERE owner_id = ? AND fingerprint = ?",
+	} {
+		statement, err := prepare(db, query)
+		if err != nil {
+			return err
+		}
+		err = func() error {
+			defer C.sqlite3_finalize(statement)
+			if err := bind(statement, 1, owner); err != nil {
+				return err
+			}
+			if err := bind(statement, 2, fingerprint); err != nil {
+				return err
+			}
+			if code := C.sqlite3_step(statement); code != C.SQLITE_DONE {
+				return fmt.Errorf("remove peer data: SQLite code %d", code)
+			}
+			return nil
+		}()
+		if err != nil {
+			return err
+		}
+	}
+	return command(db, "COMMIT")
+}
+
 func IsTrustedPeer(dir, owner, fingerprint string) (bool, error) {
 	db, err := openState(dir)
 	if err != nil {
