@@ -21,7 +21,10 @@ Anyone on the reachable LAN with the file link can download the selected file un
 1. Select **Share screen** and choose **Find windows and displays**. Grant macOS Screen Recording access if prompted.
 2. Choose a source, select a **Stream mode**, and start the screen session.
 3. The guest enters a display name and selects **Request to watch**. Approve the request from the host's viewer list.
-4. Once approved, frames are pushed over a same-origin WebSocket (`/frame-ws`) with automatic fallback to HTTP polling (`/frame`). The guest can see the received resolution and use **Full screen** where the browser supports it. Browser viewing provides video only, without audio or remote input.
+4. Once approved, the guest browser connects over a same-origin WebSocket (`/frame-ws`) and automatically negotiates the lowest-latency video path available on the local network:
+   - **WebRTC · Live** (primary): Establishes an offline peer-to-peer `RTCPeerConnection` (`iceServers: []`, host ICE candidates only) signaled over `/frame-ws`, streaming the captured `MediaStream` directly at up to 60 fps with `contentHint` and `degradationPreference` tuned to the selected **Stream mode** (`Auto`, `Code & Text`, or `Motion & Video`).
+   - **H.264 · WebCodecs** / **JPEG** (automatic fallback): If WebRTC cannot connect within 3.5 seconds (for example due to UDP/client-isolation restrictions) or is unavailable, the viewer seamlessly falls back on the same WebSocket to WebCodecs H.264 (`LVH1`) or zero-queue JPEG (`socket.writableLength === 0`), or HTTP `/frame` polling (`JPEG · Polling`).
+   - While a screen session is active, Lanvory disables Chromium `backgroundThrottling` on the host window so frame delivery stays smooth when switching to another app. The guest viewer displays the active resolution and transport badge (`WebRTC · Live`, `H.264 · WebCodecs`, `JPEG`, or `JPEG · Polling`), prevents mobile input auto-zoom, and places the **Full screen** toolbar in its own header row above the video so it never obscures the shared screen. Browser viewing provides video only, without audio or remote input.
 
 ## Share a service
 

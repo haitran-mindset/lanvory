@@ -18,7 +18,7 @@ export const features = [
     highlights: [
       'Auto, Code & Text (sharp PNG), and 60 FPS Motion modes',
       'Native ScreenCaptureKit + VideoToolbox H.264 with Adaptive Bitrate & JPEG/PNG fallback',
-      'View in an embedded or separate fullscreen window with per-session consent',
+      'Live codec & resolution badge in both embedded and detached fullscreen viewers',
     ],
     flow: ['Choose a source', 'Pick stream mode', 'Accept & view'],
     guide: 'docs/protocols/screen-sharing.md',
@@ -27,11 +27,11 @@ export const features = [
     id: 'browser-access',
     title: 'Browser Access',
     icon: Globe,
-    description: 'Let a guest on the same LAN download a file, watch a live WebSocket-pushed screen, or open a local web app (HTTP, SSE & WebSocket) from their browser.',
+    description: 'Let a guest on the same LAN download a file, watch a 60 FPS WebRTC screen stream (with H.264 WebCodecs & JPEG fallback), or open a local web app (HTTP, SSE & WebSocket) from their browser.',
     highlights: [
+      'Offline-LAN WebRTC P2P video with automatic H.264 WebCodecs & zero-queue JPEG fallback',
       'Share a temporary link or QR code without asking guests to install Lanvory',
-      'Approve named guests before they can watch your screen or open a service',
-      'Choose a 5m–2h link lifetime (default 10m), extend +10m, or end anytime',
+      'Approve named guests, extend sessions (+10m, up to 2h), or revoke access anytime',
     ],
     flow: ['Choose what to share', 'Send a link or QR', 'Guest opens in a browser'],
     guide: 'docs/protocols/browser-access.md',
@@ -57,14 +57,14 @@ export const features = [
   {
     id: 'ble-p2p-nearby', title: 'Bluetooth + Wi-Fi P2P', icon: Bluetooth,
     description: 'Discover nearby devices over Bluetooth Low Energy and transfer directly over peer-to-peer Wi-Fi without a shared router.',
-    highlights: ['Works even without a Wi-Fi router', 'Bypasses guest Wi-Fi client isolation', 'Toggle Discoverable on or off anytime'],
+    highlights: ['Works even without a Wi-Fi router', 'Prompts for Bluetooth permission only when scanning or enabling visibility', 'Automatically resets visibility if Bluetooth is turned off'],
     flow: ['Bluetooth scan', 'Direct Wi-Fi P2P', 'Paired & connected'],
   },
   {
     id: 'device-discovery', title: 'Device Discovery', icon: Radar,
-    description: 'Find Lanvory devices on approved LAN adapters, via Bluetooth + Wi-Fi P2P, or by entering a local address manually.',
-    highlights: ['Scans only adapters you explicitly approve', 'Auto-refreshes paired peer LAN addresses on scan', 'Discovered devices stay untrusted until paired'],
-    flow: ['Approved adapter', 'Nearby scan', 'Ready to pair'],
+    description: 'Find nearby Lanvory devices on an interactive orbital radar over approved LAN adapters, Bluetooth + Wi-Fi P2P, or manual local addresses.',
+    highlights: ['Interactive orbital radar scoped to your active LAN or BLE method', 'Select discovered devices directly on the radar to pair or connect', 'Discovered devices stay untrusted until explicitly paired'],
+    flow: ['Approved adapter', 'Radar scan', 'Pair from radar'],
   },
   {
     id: 'activity-insights', title: 'Activity & Connection Quality', icon: Activity,
@@ -75,7 +75,7 @@ export const features = [
   {
     id: 'secure-pairing', title: 'Secure Pairing', icon: ShieldCheck,
     description: 'Verify a device before trusting it. Confirm matching codes on both devices and revoke trust whenever you need to.',
-    highlights: ['Both devices confirm matching codes', 'Unique device identity stored locally', 'One-click trust revocation'],
+    highlights: ['Both devices confirm matching codes', 'Unique device identity stored locally', 'Full local & database cleanup when unpairing a device'],
     flow: ['Match number', 'Confirm on both', 'Trusted peer'],
   },
   {
@@ -205,7 +205,7 @@ export const copy = {
       title: 'macOS desktop',
       icon: Laptop,
       description:
-        'Apple Silicon and Intel builds with H.264 Screen Sharing (Auto, Code & Text, 60 FPS Motion), Browser Access, 1-click Folder Sync, Live Resource Mount, Service Bridge, and Activity Insights.',
+        'Apple Silicon and Intel builds with interactive Device Radar, H.264 Screen Sharing (Auto, Code & Text, 60 FPS Motion), offline-LAN WebRTC Browser Access, 1-click Folder Sync, Live Resource Mount, Service Bridge, and Activity Insights.',
     },
     {
       phase: 'Current focus',

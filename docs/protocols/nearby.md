@@ -4,7 +4,7 @@ Lanvory can discover nearby Macs and establish a direct Wi-Fi connection without
 
 ## Discover and connect
 
-1. Enable **Bluetooth + P2P** in Lanvory and allow the system permissions when prompted.
+1. Enable **Bluetooth + P2P** in Lanvory and allow the system permissions when prompted. On macOS, `lanvory-nearby` initializes `CBCentralManager` and `CBPeripheralManager` lazily—only when you scan for BLE devices or enable **Device visibility**—so opening Lanvory in LAN mode never triggers an unsolicited Bluetooth permission prompt. If macOS Bluetooth is turned off or unauthorized, Lanvory shows the system power alert / status guidance and automatically resets the **Device visibility** switch back to **Off**.
 2. Make the receiving Mac **Discoverable**. The native helper advertises a BLE service and a `_lanvory-p2p._tcp` service. A nearby observer may see the advertised device label and short tag.
 3. Scan from the other Mac and select a device with a Wi-Fi P2P service. The helper opens a local loopback bridge to that service. A Bluetooth result alone does not establish the Wi-Fi connection.
 4. Pair the devices by verifying the peer identity and confirming on both sides. Once paired, the resource you use still needs its own permission. See [Confirmed peer pairing](pairing.md) and [Peer resource permissions](../security/permissions.md).
