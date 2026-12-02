@@ -55,7 +55,7 @@ func main() {
 		slices.Equal(arguments, []string{"network", "listener", "stop"}),
 		(len(arguments) == 5 || (len(arguments) == 6 && arguments[5] == "--no-pairing")) && arguments[0] == "network" && arguments[1] == "listener" && arguments[2] == "start",
 		slices.Equal(arguments, []string{"discover"}),
-		len(arguments) == 4 && arguments[0] == "peer" && arguments[1] == "match-trusted",
+		len(arguments) == 4 && arguments[0] == "peer" && (arguments[1] == "match-trusted" || arguments[1] == "probe"),
 		slices.Equal(arguments, []string{"peer", "trusted"}),
 		slices.Equal(arguments, []string{"files", "incoming"}),
 		slices.Equal(arguments, []string{"files", "transfers"}),
@@ -404,6 +404,12 @@ func run(arguments []string) error {
 				return err
 			}
 			fmt.Println("Both devices confirmed pairing and saved trust.")
+		case "probe":
+			pin, err := local.ProbePeer(ctx, dir, arguments[2], arguments[3])
+			if err != nil {
+				return err
+			}
+			return output.Encode(pin)
 		case "match-trusted":
 			pin, err := local.MatchTrustedPeer(ctx, dir, arguments[2], arguments[3])
 			if err != nil {

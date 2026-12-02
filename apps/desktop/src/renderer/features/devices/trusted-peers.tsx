@@ -65,7 +65,7 @@ export function TrustedPeers({ ownerId, externalRevision = 0, visible = true, ro
 
   useEffect(() => {
     setNames(readPairedNames(ownerId));
-  }, [ownerId, externalRevision, recentPairing]);
+  }, [ownerId, externalRevision, recentPairing, routes]);
 
   async function copyPeerValue(fingerprint: string, field: 'id' | 'address', value: string) {
     try {
@@ -175,7 +175,7 @@ export function TrustedPeers({ ownerId, externalRevision = 0, visible = true, ro
   const query = searchQuery.trim().toLocaleLowerCase();
   const discoveredName = (fingerprint: string) => {
     const route = routes?.[fingerprint];
-    return route?.adapter === 'p2p' ? route.label?.trim() : undefined;
+    return route?.label?.trim() || undefined;
   };
   const displayName = (fingerprint: string) =>
     names[fingerprint] || discoveredName(fingerprint) || pairedDeviceName(fingerprint, names);

@@ -355,19 +355,29 @@ if (!app.requestSingleInstanceLock()) {
   app.on('second-instance', openWindow);
   app.on('activate', openWindow);
   app.whenReady().then(async () => {
-    screenViewerWindow = createScreenViewer();
+    screenViewerWindow = createScreenViewer({
+      pullFrame: (id, after) =>
+        screenViewer.request('view', { id, after, wait: true }),
+    });
     let screenCommands = 0;
     ipcMain.handle('lanvory:screen-signaling', (event, action, command) => {
       assertTrustedFrame(event);
       if (!screenPreview || !['pending', 'send', 'decide', 'stop', 'view', 'native-start', 'native-stop'].includes(action)) return null;
       if (action === 'send' && command?.signal?.action === 'frame') return screenSender.request(action, command);
-      if (action === 'view') return screenViewer.request(action, command).then((reply) => {
-        screenViewerWindow.update(command?.id, reply);
-        if (reply?.state === 'accepted' && screenViewerWindow.isOpen(command?.id)) {
-          return { state: 'accepted', sequence: reply.sequence, still: true, wait: reply.wait };
+      if (action === 'view') {
+        if (screenViewerWindow.isOpen(command?.id)) {
+          return {
+            state: 'accepted',
+            sequence: screenViewerWindow.sequence(command?.id),
+            still: true,
+            wait: false,
+          };
         }
-        return reply;
-      });
+        return screenViewer.request(action, command).then((reply) => {
+          screenViewerWindow.update(command?.id, reply);
+          return reply;
+        });
+      }
       const input = JSON.stringify(command ?? {});
       if (Buffer.byteLength(input) > 62 * 1024 || screenCommands >= 4) return null;
       screenCommands++;
@@ -631,6 +641,19 @@ if (!app.requestSingleInstanceLock()) {
         const { stdout } = await exec(path.join(bundle, 'lanvory'), ['discover', 'resolve', adapter, name, 'tcp'],
           { timeout: 6000, maxBuffer: 65536 });
         return JSON.parse(stdout);
+      } catch {
+        return null;
+      }
+    });
+    ipcMain.handle('lanvory:probe-peer', async (event, adapter, endpoint) => {
+      assertTrustedFrame(event);
+      if (typeof adapter !== 'string' || !/^[a-zA-Z0-9_.-]{1,32}$/.test(adapter)
+          || typeof endpoint !== 'string' || !/^(?:[0-9]{1,3}\.){3}[0-9]{1,3}:[0-9]{1,5}$/.test(endpoint)) return null;
+      try {
+        const { stdout } = await exec(path.join(bundle, 'lanvory'), ['peer', 'probe', adapter, endpoint],
+          { timeout: 5000, maxBuffer: 4096 });
+        const pin = JSON.parse(stdout);
+        return typeof pin === 'string' && /^[a-f0-9]{64}$/.test(pin) ? pin : null;
       } catch {
         return null;
       }

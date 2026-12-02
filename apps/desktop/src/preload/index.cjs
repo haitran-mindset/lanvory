@@ -68,6 +68,7 @@ contextBridge.exposeInMainWorld('lanvory', {
   startPairing: (adapter, endpoint, pin) => ipcRenderer.invoke('lanvory:pairing-start', adapter, endpoint, pin),
   cancelPairing: () => ipcRenderer.invoke('lanvory:pairing-cancel'),
   decidePairing: (id, approve, code) => ipcRenderer.invoke('lanvory:pairing-decision', id, approve, code),
+  probePeerIdentity: (adapter, endpoint) => ipcRenderer.invoke('lanvory:probe-peer', adapter, endpoint),
   matchTrustedPeer: (adapter, endpoint) => ipcRenderer.invoke('lanvory:match-trusted-peer', adapter, endpoint),
   trustedPeers: () => ipcRenderer.invoke('lanvory:trusted-peers'),
   trustPeer: (adapter, endpoint, fingerprint) => ipcRenderer.invoke('lanvory:update-trust', 'trust', fingerprint, adapter, endpoint),

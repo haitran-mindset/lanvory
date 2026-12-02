@@ -45,6 +45,7 @@ export function DevicesPage({ response, retrying, visible, incomingPairingEnable
   function handlePaired(peer: PeerRoute) {
     onPaired(peer);
     if (identity) setRecentPairing({ owner: identity.id, route: { ...peer } });
+    onTrustChange();
   }
 
   function openManualPairing() {
@@ -133,7 +134,7 @@ export function DevicesPage({ response, retrying, visible, incomingPairingEnable
 
       {identity && (
         <div className="device-register">
-          <PairingPanel onNetwork={onNetwork} selection={pairingTarget} onClearTarget={onClearTarget} onResetTarget={onResetTarget} visible={visible} onPaired={handlePaired} onChange={onTrustChange} />
+          <PairingPanel scanRevision={scanRevision + pairingScanRevision} onNetwork={onNetwork} selection={pairingTarget} onClearTarget={onClearTarget} onResetTarget={onResetTarget} visible={visible} onPaired={handlePaired} onChange={onTrustChange} />
           <TrustedPeers key={identity.id} ownerId={identity.id} externalRevision={trustRevision} visible={visible} routes={routes} scanRevision={pairingScanRevision} recentPairing={recentPairing && recentPairing.owner === identity.id ? recentPairing.route : undefined} onRemoved={(fingerprint) => {
             setRecentPairing((current) => (current?.route.fingerprint === fingerprint ? undefined : current));
             onRemoved?.(fingerprint);

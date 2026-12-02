@@ -75,6 +75,11 @@ type View struct {
 	Region    *Region `json:"region,omitempty"`
 }
 
+type h264Packet struct {
+	seq  uint64
+	data []byte
+}
+
 type session struct {
 	Invitation
 	CreatedAt    time.Time
@@ -86,6 +91,7 @@ type session struct {
 	base         []byte
 	baseSequence uint64
 	region       *Region
+	h264Queue    []h264Packet
 }
 
 type Manager struct {
@@ -175,6 +181,7 @@ func (m *Manager) Handle(peer string, req Request) (Reply, error) {
 			}
 			current.frame = patch
 			current.region = &region
+			current.h264Queue = nil
 		} else if current.reply.Answer == UHDJPEGFormat && req.Binary && bytes.HasPrefix(req.Frame, []byte("LVH1")) {
 			keyframe, ok := validH264Frame(req.Frame)
 			if !ok {
@@ -184,6 +191,9 @@ func (m *Manager) Handle(peer string, req Request) (Reply, error) {
 			if keyframe {
 				current.base = req.Frame
 				current.baseSequence = req.Sequence
+				current.h264Queue = []h264Packet{{seq: req.Sequence, data: req.Frame}}
+			} else if len(current.h264Queue) < 240 {
+				current.h264Queue = append(current.h264Queue, h264Packet{seq: req.Sequence, data: req.Frame})
 			}
 			current.region = nil
 		} else {
@@ -194,6 +204,7 @@ func (m *Manager) Handle(peer string, req Request) (Reply, error) {
 			current.base = req.Frame
 			current.baseSequence = req.Sequence
 			current.region = nil
+			current.h264Queue = nil
 		}
 		current.sequence = req.Sequence
 		current.frameAt = now
@@ -207,6 +218,7 @@ func (m *Manager) Handle(peer string, req Request) (Reply, error) {
 			current.frame = nil
 			current.base = nil
 			current.region = nil
+			current.h264Queue = nil
 			current.ExpiresAt = now.Add(inviteLifetime + 10*time.Second)
 		}
 		if req.Still {
@@ -376,6 +388,26 @@ func (m *Manager) view(id string, after uint64, trusted func(string) bool) View 
 	if current.reply.State == "accepted" && now.Sub(current.frameAt) <= 3*time.Second {
 		view.Still = current.still
 		if current.sequence > after {
+			if len(current.h264Queue) > 0 {
+				var selected *h264Packet
+				if after < current.h264Queue[0].seq {
+					selected = &current.h264Queue[0]
+				} else {
+					for i := range current.h264Queue {
+						if current.h264Queue[i].seq > after {
+							selected = &current.h264Queue[i]
+							break
+						}
+					}
+				}
+				if selected != nil {
+					view.Frame, view.Sequence = selected.data, selected.seq
+					if keyframe, ok := validH264Frame(selected.data); ok && !keyframe && len(current.base) > 0 && bytes.HasPrefix(current.base, []byte("LVH1")) {
+						view.BaseFrame = current.base
+					}
+					return view
+				}
+			}
 			view.Frame, view.Sequence = current.frame, current.sequence
 			if current.region != nil {
 				view.BaseFrame, view.Region = current.base, current.region

@@ -1,12 +1,14 @@
 import { useState } from 'react';
-import { CheckCircle2, ChevronRight, Laptop, Monitor, X } from 'lucide-react';
+import { CheckCircle2, ChevronRight, Laptop, Loader2, Monitor, X } from 'lucide-react';
 
 export type RadarDiscoveredPeer = {
   id: string;
   name: string;
   transport: string;
   paired?: boolean;
+  pairing?: boolean;
   onPair?(): void;
+  onCancelPair?(): void;
 };
 
 const ORBIT_ANGLES = [-48, 32, 138, 215, -132, 88];
@@ -84,21 +86,30 @@ export function DeviceRadar({
               className="device-radar-node"
               data-selected={isSelected}
               data-paired={Boolean(peer.paired)}
+              data-pairing={Boolean(peer.pairing)}
               style={{
                 animationDelay: `${index * 90}ms, ${index * 450}ms`,
               }}
               onClick={() =>
                 setSelectedId((prev) => (prev === peer.id ? null : peer.id))
               }
-              title={`${peer.name} (${peer.transport})`}
+              title={
+                peer.pairing
+                  ? `${peer.name} (${peer.transport}) — Pairing…`
+                  : `${peer.name} (${peer.transport})`
+              }
             >
               <span className="device-radar-node-avatar">
                 <Laptop size={17} aria-hidden="true" />
-                {peer.paired && (
+                {peer.pairing ? (
+                  <span className="device-radar-node-badge device-radar-node-badge-pairing" aria-label="Pairing">
+                    <Loader2 size={10} className="spin" aria-hidden="true" />
+                  </span>
+                ) : peer.paired ? (
                   <span className="device-radar-node-badge" aria-label="Paired">
                     <CheckCircle2 size={10} aria-hidden="true" />
                   </span>
-                )}
+                ) : null}
               </span>
               <span className="device-radar-node-label">{peer.name}</span>
             </button>
@@ -116,7 +127,16 @@ export function DeviceRadar({
                   <span>{peer.transport}</span>
                 </div>
                 <div className="device-radar-popover-actions">
-                  {peer.paired ? (
+                  {peer.pairing ? (
+                    <button
+                      type="button"
+                      className="device-radar-popover-cancel"
+                      onClick={() => peer.onCancelPair?.()}
+                    >
+                      <Loader2 size={13} className="spin" aria-hidden="true" />
+                      <span>Pairing · Cancel</span>
+                    </button>
+                  ) : peer.paired ? (
                     <span className="device-radar-popover-paired">
                       <CheckCircle2 size={14} aria-hidden="true" />
                       Paired
@@ -127,7 +147,6 @@ export function DeviceRadar({
                       className="primary device-radar-popover-pair"
                       onClick={() => {
                         peer.onPair?.();
-                        setSelectedId(null);
                       }}
                     >
                       <span>{peer.transport === 'BLE' ? 'Connect' : 'Pair'}</span>

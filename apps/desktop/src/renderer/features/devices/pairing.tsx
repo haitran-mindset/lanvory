@@ -112,8 +112,9 @@ function PairingApproval({ request, locked, error, onDecide }: {
   );
 }
 
-export function PairingPanel({ selection, onClearTarget, onResetTarget, onNetwork, visible, onChange, onPaired }: {
+export function PairingPanel({ selection, scanRevision = 0, onClearTarget, onResetTarget, onNetwork, visible, onChange, onPaired }: {
   selection: { revision: number; target?: PairingTarget };
+  scanRevision?: number;
   onClearTarget(): void;
   onResetTarget?(): void;
   onNetwork(): void;
@@ -135,11 +136,46 @@ export function PairingPanel({ selection, onClearTarget, onResetTarget, onNetwor
     message: string;
     tone: InlineNoticeTone;
   }>();
-  function resetPairingPanel() {
+  function resetPairingPanel(clearNotice = false) {
     setPastedEndpoint(undefined);
     setResetCount((value) => value + 1);
+    setRequestStarted(false);
+    setCancelling(false);
+    setDecisionError('');
+    if (clearNotice) setNotice(undefined);
     onResetTarget?.();
   }
+
+  const hadRequestsRef = useRef(false);
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+  useEffect(() => {
+    const count = requests?.length ?? 0;
+    if (hadRequestsRef.current && count === 0) {
+      onChangeRef.current();
+    }
+    hadRequestsRef.current = count > 0;
+  }, [requests?.length]);
+
+  useEffect(() => {
+    if (scanRevision > 0) {
+      resetPairingPanel(true);
+    }
+  }, [scanRevision]);
+
+  useEffect(() => {
+    if (
+      !starting &&
+      requests?.length === 0 &&
+      notice &&
+      (notice.message === 'You approved the request. Wait for the other device.' ||
+        notice.message === 'Pairing declined.' ||
+        notice.message === 'Both devices saved trust.')
+    ) {
+      const timer = setTimeout(() => setNotice(undefined), 2500);
+      return () => clearTimeout(timer);
+    }
+  }, [notice, requests?.length, starting]);
 
   function setMessage(message: string, tone: InlineNoticeTone = 'error') {
     setNotice({ message, tone });
@@ -204,21 +240,24 @@ export function PairingPanel({ selection, onClearTarget, onResetTarget, onNetwor
     );
   }
 
-  async function start(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    const get = (name: string) => String(form.get(name) ?? '').trim();
+  async function submitPairing(adapter: string, endpoint: string, rawFingerprint: string) {
     setStarting(true);
     setMessage('Checking the local network adapter…', 'info');
     try {
-      const adapter = get('adapter');
-      const endpoint = get('endpoint');
       const error = await connectionError(adapter, endpoint);
       if (error) {
         setMessage(error);
         return;
       }
-      const fingerprint = get('fingerprint').toLowerCase();
+      let fingerprint = rawFingerprint.toLowerCase();
+      if (!fingerprint) {
+        setMessage('Connecting to device to prepare pairing code…', 'info');
+        fingerprint = (await window.lanvory.probePeerIdentity(adapter, endpoint))?.toLowerCase() ?? '';
+        if (!fingerprint) {
+          setMessage('Could not reach this device on the selected network adapter. Check its LAN address and try again.');
+          return;
+        }
+      }
       const route = { fingerprint, adapter, endpoint, label: target?.endpoints.includes(endpoint) ? target.name : undefined };
       setMessage('Checking whether this device is already paired…', 'info');
       const matched = await window.lanvory.matchTrustedPeer(adapter, endpoint);
@@ -268,6 +307,13 @@ export function PairingPanel({ selection, onClearTarget, onResetTarget, onNetwor
       setRequestStarted(false);
       setCancelling(false);
     }
+  }
+
+  async function start(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const get = (name: string) => String(form.get(name) ?? '').trim();
+    await submitPairing(get('adapter'), get('endpoint'), get('fingerprint'));
   }
 
   async function cancel() {
@@ -325,12 +371,31 @@ export function PairingPanel({ selection, onClearTarget, onResetTarget, onNetwor
         suggestedEndpoint={pastedEndpoint?.revision === revision ? pastedEndpoint.value : target?.endpoints[0]}
         endpoints={target?.endpoints} disabled={starting} onReady={setConnectionReady} />
       {!connectionReady && <button type="button" className="refresh" onClick={onNetwork}>Open Network settings</button>}
-      <label>
-        <span className="pairing-label"><Fingerprint size={16} aria-hidden="true" /> Device ID</span>
-        <input name="fingerprint" ref={fingerprintField} required maxLength={64} pattern="[A-Fa-f0-9]{64}"
-          onPaste={pastePairingDetails} autoComplete="off" spellCheck={false} aria-describedby="pairing-fingerprint-help" />
-      </label>
-      <p id="pairing-fingerprint-help">On the other device, open <strong>Devices → My device → View device ID</strong>. Ask for the ID through a trusted channel, then paste it here. {!target && <>You can also paste the text from <strong>Copy pairing details</strong> here to fill in the address.</>}</p>
+      {target ? (
+        <>
+          <p id="pairing-fingerprint-help">
+            Ready to pair with <strong>{target.name}</strong>. You’ll confirm a matching 2-digit number on both devices next.
+          </p>
+          <details className="trust-details">
+            <summary>Optional: pin Device ID manually</summary>
+            <label>
+              <span className="pairing-label"><Fingerprint size={16} aria-hidden="true" /> Device ID</span>
+              <input name="fingerprint" ref={fingerprintField} maxLength={64} pattern="[A-Fa-f0-9]{64}"
+                onPaste={pastePairingDetails} autoComplete="off" spellCheck={false} aria-describedby="pairing-fingerprint-help" />
+            </label>
+          </details>
+        </>
+      ) : (
+        <>
+          <label>
+            <span className="pairing-label"><Fingerprint size={16} aria-hidden="true" /> Device ID (optional)</span>
+            <input name="fingerprint" ref={fingerprintField} maxLength={64} pattern="[A-Fa-f0-9]{64}"
+              placeholder="Leave blank to verify via 2-digit code"
+              onPaste={pastePairingDetails} autoComplete="off" spellCheck={false} aria-describedby="pairing-fingerprint-help" />
+          </label>
+          <p id="pairing-fingerprint-help">Leave blank to verify via the 2-digit number on both devices, or paste <strong>Copy pairing details</strong> / <strong>View device ID</strong> from the other device.</p>
+        </>
+      )}
       {target && <button type="button" className="pairing-link" onClick={onClearTarget} disabled={starting}>Clear discovered address</button>}
       <div className="pairing-actions">
         <button type="submit" className="primary" disabled={starting || !requests || !connectionReady}>

@@ -736,6 +736,7 @@ export function ScreenSession({
     async function tick() {
       if (!session || disposed || current.current !== session) return;
       const start = performance.now();
+      let viewerWindowActive = false;
       if (session.direction === 'send') {
         if (!video.current) return;
         let signal: object = { id: session.id, action: 'status' };
@@ -1082,20 +1083,25 @@ export function ScreenSession({
         }
         const { frame, sequence: next } = reply.data;
         waitForFrame = reply.data.wait === true;
-        if (reply.data.still) lastFrame = Date.now();
+        if (reply.data.still) {
+          lastFrame = Date.now();
+          if (!frame) viewerWindowActive = true;
+        }
         if (!frame && Date.now() - lastFrame > 3000 && frameURL.current) {
           clearFrame();
           setImage(undefined);
         }
-        if (frame && next && next > sequence) {
+        if (next && next > sequence) {
           sequence = next;
           lastFrame = Date.now();
-          pendingFrame = {
-            frame,
-            baseFrame: reply.data.baseFrame,
-            region: reply.data.region,
-          };
-          void displayLatestFrame();
+          if (frame) {
+            pendingFrame = {
+              frame,
+              baseFrame: reply.data.baseFrame,
+              region: reply.data.region,
+            };
+            void displayLatestFrame();
+          }
         }
         if (waitForFrame) {
           void tick();
@@ -1104,7 +1110,9 @@ export function ScreenSession({
       }
       const interval =
         session.direction === 'view'
-          ? frameInterval
+          ? viewerWindowActive
+            ? 400
+            : frameInterval
           : accepted
             ? streaming
               ? liveInterval

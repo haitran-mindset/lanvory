@@ -53,6 +53,29 @@ func ExchangePairing(ctx context.Context, conn *tls.Conn, manager *pairing.Manag
 	return manager.Exchange(ctx, conn, direction, fingerprint.String(), source, [16]byte(data), scope)
 }
 
+// ProbeIdentity connects to a scoped LAN peer endpoint, performs a TLS 1.3 handshake,
+// and returns the peer's Ed25519 certificate fingerprint without trusting it.
+func ProbeIdentity(ctx context.Context, adapter string, endpoint netip.AddrPort,
+	inventory func() ([]networking.Interface, error)) (Fingerprint, error) {
+	var probed Fingerprint
+	config := &tls.Config{
+		MinVersion: tls.VersionTLS13, NextProtos: []string{protocol}, SessionTicketsDisabled: true,
+		InsecureSkipVerify: true, // Caller must confirm identity via SAS pairing before trusting.
+		VerifyConnection: func(state tls.ConnectionState) error {
+			fingerprint, err := certificateFingerprint(state, protocol)
+			if err != nil {
+				return err
+			}
+			probed = fingerprint
+			return nil
+		},
+	}
+	if err := verify(ctx, adapter, endpoint, inventory, config, false); err != nil {
+		return Fingerprint{}, err
+	}
+	return probed, nil
+}
+
 func Pair(ctx context.Context, adapter string, endpoint netip.AddrPort, pin Fingerprint, key ed25519.PrivateKey, manager *pairing.Manager,
 	inventory func() ([]networking.Interface, error)) error {
 	interfaces, err := inventory()

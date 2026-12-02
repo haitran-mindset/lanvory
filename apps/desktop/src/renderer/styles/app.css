@@ -4616,6 +4616,23 @@ button.pairing-number:not(:disabled):hover, .pairing-number[aria-pressed="true"]
   background: color-mix(in srgb, var(--panel) 74%, var(--accent) 26%);
   box-shadow: 0 0 0 4px rgba(52, 211, 153, 0.18), 0 8px 20px -8px rgba(16, 185, 129, 0.45);
 }
+.device-radar-node[data-pairing='true'] .device-radar-node-avatar {
+  border-color: #f3c47e;
+  color: #f3c47e;
+  background: color-mix(in srgb, var(--panel) 76%, #f3c47e 24%);
+  animation: radarNodePairing 1.3s ease-out infinite;
+}
+@keyframes radarNodePairing {
+  0% {
+    box-shadow: 0 0 0 0 rgba(243, 196, 126, 0.48), 0 8px 18px -8px rgba(0, 0, 0, 0.75);
+  }
+  70% {
+    box-shadow: 0 0 0 11px rgba(243, 196, 126, 0), 0 8px 18px -8px rgba(0, 0, 0, 0.75);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(243, 196, 126, 0), 0 8px 18px -8px rgba(0, 0, 0, 0.75);
+  }
+}
 .device-radar-node-badge {
   position: absolute;
   right: -2px;
@@ -4628,6 +4645,18 @@ button.pairing-number:not(:disabled):hover, .pairing-number[aria-pressed="true"]
   background: #10b981;
   color: #062116;
   border: 1.5px solid #0b1410;
+}
+.device-radar-node-badge-pairing {
+  background: #f3c47e;
+  color: #1c1507;
+}
+.spin {
+  animation: lanvorySpin 0.9s linear infinite;
+}
+@keyframes lanvorySpin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 .device-radar-node-label {
   max-width: 96px;
@@ -4701,6 +4730,25 @@ button.pairing-number:not(:disabled):hover, .pairing-number[aria-pressed="true"]
   padding: 6px 10px;
   font-size: 0.73rem;
   border-radius: 8px;
+}
+.device-radar-popover-cancel {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  width: 100%;
+  padding: 6px 10px;
+  font-size: 0.73rem;
+  font-weight: 600;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, #f3c47e 45%, var(--line));
+  background: color-mix(in srgb, #f3c47e 12%, var(--panel));
+  color: #f6e7cb;
+  cursor: pointer;
+}
+.device-radar-popover-cancel:hover {
+  border-color: #f3c47e;
+  background: color-mix(in srgb, #f3c47e 22%, var(--panel));
 }
 .device-radar-popover-paired {
   display: inline-flex;

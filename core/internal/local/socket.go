@@ -143,6 +143,7 @@ const networkRoute = "/v1/network/interfaces"
 const scopeRoute = "/v1/network/scope"
 const discoveryRoute = "/v1/discovery/scan"
 const verifyPeerRoute = "/v1/peer/verify"
+const probePeerRoute = "/v1/peer/probe"
 const matchTrustedRoute = "/v1/peer/match-trusted"
 const verifyTrustedRoute = "/v1/peer/verify-trusted"
 const verifyQUICRoute = "/v1/peer/verify-quic"
@@ -283,9 +284,13 @@ func handlerWithReceiverAndVerifier(device Device, dir string, receiver *drop.Re
 			http.Error(w, "Expected one adapter, IPv4 endpoint and Ed25519 fingerprint", http.StatusBadRequest)
 			return
 		}
-		if !policyMu.TryLock() {
-			http.Error(w, "A network operation or policy change is in progress", http.StatusTooManyRequests)
-			return
+		for !policyMu.TryLock() {
+			select {
+			case <-r.Context().Done():
+				http.Error(w, "Request cancelled", http.StatusRequestTimeout)
+				return
+			case <-time.After(50 * time.Millisecond):
+			}
 		}
 		defer policyMu.Unlock()
 		if r.URL.Path == trustRoute && fingerprint.String() == device.Fingerprint {
@@ -352,6 +357,38 @@ func handlerWithReceiverAndVerifier(device Device, dir string, receiver *drop.Re
 			w.WriteHeader(http.StatusNoContent)
 		}
 	}
+	mux.HandleFunc("POST "+probePeerRoute, func(w http.ResponseWriter, r *http.Request) {
+		query, err := url.ParseQuery(r.URL.RawQuery)
+		adapter := query.Get("interface")
+		endpoint, endpointErr := netip.ParseAddrPort(query.Get("endpoint"))
+		if err != nil || endpointErr != nil || !endpoint.Addr().Is4() || endpoint.Port() == 0 ||
+			!validInterfaceName(adapter) || len(query) != 2 || len(query["interface"]) != 1 || len(query["endpoint"]) != 1 {
+			http.Error(w, "Expected one adapter and IPv4 endpoint", http.StatusBadRequest)
+			return
+		}
+		for !policyMu.TryLock() {
+			select {
+			case <-r.Context().Done():
+				http.Error(w, "Request cancelled", http.StatusRequestTimeout)
+				return
+			case <-time.After(50 * time.Millisecond):
+			}
+		}
+		defer policyMu.Unlock()
+		pin, err := peer.ProbeIdentity(r.Context(), adapter, endpoint, func() ([]networking.Interface, error) {
+			return approvedInventory(dir)
+		})
+		switch {
+		case errors.Is(err, peer.ErrPeerScope):
+			http.Error(w, err.Error(), http.StatusConflict)
+		case errors.Is(err, peer.ErrPeerIdentity):
+			http.Error(w, err.Error(), http.StatusUnprocessableEntity)
+		case err != nil:
+			http.Error(w, "Peer identity probe did not succeed", http.StatusBadGateway)
+		default:
+			writeJSON(w, pin.String())
+		}
+	})
 	mux.HandleFunc("POST "+matchTrustedRoute, func(w http.ResponseWriter, r *http.Request) {
 		query, err := url.ParseQuery(r.URL.RawQuery)
 		adapter := query.Get("interface")
@@ -361,9 +398,13 @@ func handlerWithReceiverAndVerifier(device Device, dir string, receiver *drop.Re
 			http.Error(w, "Expected one adapter and IPv4 endpoint", http.StatusBadRequest)
 			return
 		}
-		if !policyMu.TryLock() {
-			http.Error(w, "A network operation or policy change is in progress", http.StatusTooManyRequests)
-			return
+		for !policyMu.TryLock() {
+			select {
+			case <-r.Context().Done():
+				http.Error(w, "Request cancelled", http.StatusRequestTimeout)
+				return
+			case <-time.After(50 * time.Millisecond):
+			}
 		}
 		defer policyMu.Unlock()
 		peers, err := storage.TrustedPeers(dir, device.ID)
@@ -493,6 +534,13 @@ func verificationInput(adapter, target, pin string) (netip.AddrPort, peer.Finger
 	}
 	fingerprint, err := peer.ParseFingerprint(pin)
 	return endpoint, fingerprint, err
+}
+
+func ProbePeer(ctx context.Context, dir, adapter, endpoint string) (string, error) {
+	query := url.Values{"interface": {adapter}, "endpoint": {endpoint}}
+	var result string
+	err := requestLocal(ctx, dir, http.MethodPost, probePeerRoute+"?"+query.Encode(), &result)
+	return result, err
 }
 
 func MatchTrustedPeer(ctx context.Context, dir, adapter, endpoint string) (string, error) {

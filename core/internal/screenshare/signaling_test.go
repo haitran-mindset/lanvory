@@ -384,9 +384,21 @@ func TestH264ScreenFramesAndActiveState(t *testing.T) {
 	if _, err := m.Handle("sender", Request{Action: "frame", ID: id, Sequence: 2, Frame: deltaFrame, Stream: true, Binary: true}); err != nil {
 		t.Fatal(err)
 	}
-	view := m.View(id, 0, trusted)
-	if !bytes.Equal(view.Frame, deltaFrame) || !bytes.Equal(view.BaseFrame, keyFrame) {
-		t.Fatalf("expected delta frame with keyframe BaseFrame, got %+v", view)
+	deltaFrame2 := append([]byte("LVH1\x00\x07\x80\x04\x38\x00\x00"), []byte{0x06, 0x07}...)
+	if _, err := m.Handle("sender", Request{Action: "frame", ID: id, Sequence: 3, Frame: deltaFrame2, Stream: true, Binary: true}); err != nil {
+		t.Fatal(err)
+	}
+	view1 := m.View(id, 0, trusted)
+	if !bytes.Equal(view1.Frame, keyFrame) || view1.Sequence != 1 {
+		t.Fatalf("expected keyframe seq 1 first, got seq=%d", view1.Sequence)
+	}
+	view2 := m.View(id, 1, trusted)
+	if !bytes.Equal(view2.Frame, deltaFrame) || view2.Sequence != 2 || !bytes.Equal(view2.BaseFrame, keyFrame) {
+		t.Fatalf("expected delta frame seq 2 with keyframe BaseFrame, got %+v", view2)
+	}
+	view3 := m.View(id, 2, trusted)
+	if !bytes.Equal(view3.Frame, deltaFrame2) || view3.Sequence != 3 {
+		t.Fatalf("expected delta frame seq 3, got seq=%d", view3.Sequence)
 	}
 	if _, ok := validH264Frame([]byte("LVH1\x01\x00\x00\x04\x38\x00\x00\x01")); ok {
 		t.Fatal("accepted zero-width H264 frame")

@@ -226,6 +226,12 @@ export function BrowserAccess({
   }, [sessionId]);
 
   useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 2000);
+    return () => clearTimeout(timer);
+  }, [copied]);
+
+  useEffect(() => {
     if (url && qr.current)
       void toCanvas(qr.current, url, { margin: 4, width: 256 }).catch(() => {});
   }, [url]);

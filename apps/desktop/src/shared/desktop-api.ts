@@ -58,6 +58,7 @@ export interface DesktopApi {
   startPairing(adapter: string, endpoint: string, pin: string): Promise<'paired' | 'cancelled' | 'failed'>;
   cancelPairing(): Promise<void>;
   decidePairing(id: string, approve: boolean, code?: string): Promise<boolean>;
+  probePeerIdentity(adapter: string, endpoint: string): Promise<string | null>;
   matchTrustedPeer(adapter: string, endpoint: string): Promise<string | null>;
   trustedPeers(): Promise<unknown>;
   screenSignaling(

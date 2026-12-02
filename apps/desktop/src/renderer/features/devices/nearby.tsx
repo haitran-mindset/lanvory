@@ -1,4 +1,5 @@
 import { InlineNotice } from '../../components/inline-notice';
+import { useNotifications } from '../../components/notifications';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   Bluetooth,
@@ -135,13 +136,16 @@ export function NearbyServices({
       name: string;
       transport: string;
       paired?: boolean;
+      pairing?: boolean;
       onPair?(): void;
+      onCancelPair?(): void;
     }[],
   ): void;
   onNetwork(): void;
   onPair(target: PairingTarget): void;
   onManualPair(): void;
 }) {
+  const { notify } = useNotifications();
   const [scanMode, setScanMode] = useState<'lan' | 'ble'>('lan');
   const [scan, setScan] = useState<Scan | null>();
   const [scanning, setScanning] = useState(false);
@@ -158,6 +162,11 @@ export function NearbyServices({
 
   const [matched, setMatched] = useState<Record<string, number>>({});
   const [resolving, setResolving] = useState(false);
+  const [pairingPeer, setPairingPeer] = useState<{
+    key: string;
+    name: string;
+    cancelling: boolean;
+  }>();
   const [resolutionError, setResolutionError] = useState('');
   const [lanListener, setLanListener] = useState<LanListener | null>(null);
   const [lanBusy, setLanBusy] = useState(false);
@@ -523,7 +532,7 @@ export function NearbyServices({
         .catch(() => null);
       if (generation !== requestGeneration.current) return;
       if (fingerprint) {
-        onVerified({ fingerprint, adapter, endpoint });
+        onVerified({ fingerprint, adapter, endpoint, label: name });
         setMatched((previous) => ({
           ...previous,
           [JSON.stringify([adapter, name])]: trustRevision,
@@ -532,9 +541,51 @@ export function NearbyServices({
         return;
       }
     }
+    const peerKey = `lan:${adapter}:${name}`;
+    for (const endpoint of result.data.endpoints.slice(0, 3)) {
+      const probed = await window.lanvory
+        .probePeerIdentity(adapter, endpoint)
+        .catch(() => null);
+      if (generation !== requestGeneration.current) return;
+      if (!probed) continue;
+      setResolving(false);
+      setPairingPeer({ key: peerKey, name, cancelling: false });
+      const pairResult = await window.lanvory
+        .startPairing(adapter, endpoint, probed)
+        .catch(() => 'failed' as const);
+      if (generation !== requestGeneration.current) return;
+      setPairingPeer(undefined);
+      if (pairResult === 'paired') {
+        onConnected({
+          fingerprint: probed,
+          adapter,
+          endpoint,
+          label: name,
+        });
+        setMatched((previous) => ({
+          ...previous,
+          [JSON.stringify([adapter, name])]: trustRevision + 1,
+        }));
+        notify({
+          channel: 'toast',
+          category: 'pairing',
+          tone: 'success',
+          title: 'Devices paired.',
+          body: name,
+        });
+      } else {
+        setResolutionError(
+          pairResult === 'cancelled'
+            ? 'Pairing was cancelled.'
+            : 'Pairing did not complete. Check the other device and try again.',
+        );
+      }
+      return;
+    }
     setResolving(false);
-    onPair({ name, endpoints: result.data.endpoints });
-    document.getElementById('pairing-heading')?.focus();
+    setResolutionError(
+      'Could not reach this device on the selected network adapter. Check its LAN address or use Manual pairing.',
+    );
   }
 
   async function refreshPairedRoutes(
@@ -563,7 +614,12 @@ export function NearbyServices({
           .catch(() => null);
         if (generation !== requestGeneration.current) return;
         if (fingerprint) {
-          onVerified({ fingerprint, adapter: service.interface, endpoint });
+          onVerified({
+            fingerprint,
+            adapter: service.interface,
+            endpoint,
+            label: service.name,
+          });
           setMatched((previous) => ({
             ...previous,
             [JSON.stringify([service.interface, service.name])]: trustRevision,
@@ -577,6 +633,10 @@ export function NearbyServices({
   async function discover() {
     if (scanInFlight.current) return;
     const generation = ++requestGeneration.current;
+    if (pairingPeer) {
+      setPairingPeer(undefined);
+      void window.lanvory.cancelPairing();
+    }
     setResolving(false);
     scanInFlight.current = true;
     setScanning(true);
@@ -618,6 +678,15 @@ export function NearbyServices({
     }
   }, [ready, scanRevision]);
 
+  const lastTrust = useRef(trustRevision);
+  useEffect(() => {
+    if (!ready || lastTrust.current === trustRevision) return;
+    lastTrust.current = trustRevision;
+    if (scanMode === 'lan' && scan?.services.length) {
+      void refreshPairedRoutes(scan.services, requestGeneration.current);
+    }
+  }, [ready, scan, scanMode, trustRevision]);
+
   const allDevices =
     scan?.services.filter((service) => service.transport !== 'udp') ?? [];
 
@@ -637,19 +706,28 @@ export function NearbyServices({
     }
     onDiscoveredChange(
       allDevices.map((service) => {
+        const id = `lan:${service.interface}:${service.name}`;
         const paired =
           matched[JSON.stringify([service.interface, service.name])] ===
           trustRevision;
+        const pairing = !paired && pairingPeer?.key === id;
         return {
-          id: `lan:${service.interface}:${service.name}`,
+          id,
           name: service.name,
           transport: 'LAN',
           paired,
+          pairing,
           onPair: () => void selectPeer(service.interface, service.name),
+          onCancelPair: () => {
+            setPairingPeer((current) =>
+              current ? { ...current, cancelling: true } : current,
+            );
+            void window.lanvory.cancelPairing();
+          },
         };
       }),
     );
-  }, [scanMode, scan, blePeers, matched, trustRevision, onDiscoveredChange]);
+  }, [scanMode, scan, blePeers, matched, pairingPeer, trustRevision, onDiscoveredChange]);
   const query = searchQuery.trim().toLocaleLowerCase();
   const devices = query
     ? allDevices.filter(

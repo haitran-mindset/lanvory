@@ -78,6 +78,7 @@ main {
   background: #090c0b;
 }
 img,
+video,
 canvas {
   width: 100%;
   height: 100%;
