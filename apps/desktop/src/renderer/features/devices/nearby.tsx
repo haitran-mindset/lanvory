@@ -112,6 +112,7 @@ export function NearbyServices({
   ready,
   scanRevision,
   trustRevision,
+  routes,
   searchQuery = '',
   onCount,
   onNetwork,
@@ -125,6 +126,7 @@ export function NearbyServices({
   ready: boolean;
   scanRevision: number;
   trustRevision: number;
+  routes?: Record<string, PeerRoute>;
   searchQuery?: string;
   onVerified(route: PeerRoute): void;
   onConnected(route: PeerRoute): void;
@@ -158,6 +160,8 @@ export function NearbyServices({
     'visibility' | 'scan' | 'connect' | null
   >(null);
   const bleBusy = bleAction !== null;
+  const [bleConnectingId, setBleConnectingId] = useState<string | null>(null);
+  const [bleConnected, setBleConnected] = useState<Record<string, string>>({});
   const [bleFeedback, setBleFeedback] = useState<BleFeedback>(null);
 
   const [matched, setMatched] = useState<Record<string, number>>({});
@@ -387,6 +391,7 @@ export function NearbyServices({
       }
     } finally {
       setBleAction(null);
+      setBleConnectingId(null);
     }
   }
 
@@ -425,11 +430,13 @@ export function NearbyServices({
       }
     } finally {
       setBleAction(null);
+      setBleConnectingId(null);
     }
   }
 
   async function connectBlePeer(peer: BlePeer) {
     setBleAction('connect');
+    setBleConnectingId(peer.id);
     setBleFeedback(null);
     try {
       const raw = await window.lanvory
@@ -452,6 +459,10 @@ export function NearbyServices({
             endpoint,
             label: peer.name,
           });
+          setBleConnected((previous) => ({
+            ...previous,
+            [peer.id]: fingerprint,
+          }));
           setBleFeedback({
             tone: 'success',
             text: `Direct connection ready for ${peer.name}.`,
@@ -467,9 +478,20 @@ export function NearbyServices({
               endpoint,
               label: peer.name,
             });
+            setBleConnected((previous) => ({
+              ...previous,
+              [peer.id]: fingerprint,
+            }));
             setBleFeedback({
               tone: 'success',
               text: `Paired with ${peer.name} over Wi-Fi P2P.`,
+            });
+            notify({
+              channel: 'toast',
+              category: 'pairing',
+              tone: 'success',
+              title: 'Devices paired.',
+              body: peer.name,
             });
           } else {
             setBleFeedback({
@@ -494,6 +516,7 @@ export function NearbyServices({
       }
     } finally {
       setBleAction(null);
+      setBleConnectingId(null);
     }
   }
 
@@ -694,13 +717,19 @@ export function NearbyServices({
     if (!onDiscoveredChange) return;
     if (scanMode === 'ble') {
       onDiscoveredChange(
-        blePeers.map((peer) => ({
-          id: `ble:${peer.id}`,
-          name: peer.name || peer.id,
-          transport: 'BLE',
-          paired: false,
-          onPair: () => void connectBlePeer(peer),
-        })),
+        blePeers.map((peer) => {
+          const fp = bleConnected[peer.id];
+          const paired = Boolean(fp && (!routes || fp in routes));
+          const pairing = !paired && bleConnectingId === peer.id;
+          return {
+            id: `ble:${peer.id}`,
+            name: peer.name || peer.id,
+            transport: 'BLE',
+            paired,
+            pairing,
+            onPair: () => void connectBlePeer(peer),
+          };
+        }),
       );
       return;
     }
@@ -727,7 +756,7 @@ export function NearbyServices({
         };
       }),
     );
-  }, [scanMode, scan, blePeers, matched, pairingPeer, trustRevision, onDiscoveredChange]);
+  }, [scanMode, scan, blePeers, bleConnected, bleConnectingId, matched, pairingPeer, routes, trustRevision, onDiscoveredChange]);
   const query = searchQuery.trim().toLocaleLowerCase();
   const devices = query
     ? allDevices.filter(

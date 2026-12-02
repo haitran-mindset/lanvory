@@ -128,14 +128,21 @@ export function DeviceRadar({
                 </div>
                 <div className="device-radar-popover-actions">
                   {peer.pairing ? (
-                    <button
-                      type="button"
-                      className="device-radar-popover-cancel"
-                      onClick={() => peer.onCancelPair?.()}
-                    >
-                      <Loader2 size={13} className="spin" aria-hidden="true" />
-                      <span>Pairing · Cancel</span>
-                    </button>
+                    peer.onCancelPair ? (
+                      <button
+                        type="button"
+                        className="device-radar-popover-cancel"
+                        onClick={() => peer.onCancelPair?.()}
+                      >
+                        <Loader2 size={13} className="spin" aria-hidden="true" />
+                        <span>Pairing · Cancel</span>
+                      </button>
+                    ) : (
+                      <span className="device-radar-popover-cancel">
+                        <Loader2 size={13} className="spin" aria-hidden="true" />
+                        <span>Pairing</span>
+                      </span>
+                    )
                   ) : peer.paired ? (
                     <span className="device-radar-popover-paired">
                       <CheckCircle2 size={14} aria-hidden="true" />
@@ -149,7 +156,7 @@ export function DeviceRadar({
                         peer.onPair?.();
                       }}
                     >
-                      <span>{peer.transport === 'BLE' ? 'Connect' : 'Pair'}</span>
+                      <span>Pair</span>
                       <ChevronRight size={14} aria-hidden="true" />
                     </button>
                   )}

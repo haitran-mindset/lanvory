@@ -103,7 +103,7 @@ export function DevicesPage({ response, retrying, visible, incomingPairingEnable
 
         <section className="devices device-directory" aria-labelledby="devices" hidden={filter === 'trusted'}>
           <h2 id="devices" className="sr-only">Devices</h2>
-          <NearbyServices key={identity?.id} scanRevision={scanRevision} onCount={setNearbyCount} onDiscoveredChange={setRadarPeers} onNetwork={onNetwork}
+          <NearbyServices key={identity?.id} scanRevision={scanRevision} routes={routes} onCount={setNearbyCount} onDiscoveredChange={setRadarPeers} onNetwork={onNetwork}
             ready={Boolean(identity)} trustRevision={trustRevision} onVerified={onPaired} onConnected={handlePaired} onScanComplete={() => setPairingScanRevision((value) => value + 1)} onPair={onSelectPeer} onManualPair={openManualPairing} />
         </section>
       </div>
