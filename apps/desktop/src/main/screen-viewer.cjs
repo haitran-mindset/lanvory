@@ -2,7 +2,7 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { BrowserWindow, ipcMain } = require('electron');
 
-function createScreenViewer({ pullFrame } = {}) {
+function createScreenViewer({ pullFrame, sendInput } = {}) {
   const page = path.join(__dirname, 'screen-viewer.html');
   const pageURL = pathToFileURL(page).href;
   let current;
@@ -34,9 +34,36 @@ function createScreenViewer({ pullFrame } = {}) {
   ipcMain.handle('lanvory:viewer-close', (event) => {
     if (trustedViewer(event)) close();
   });
+  ipcMain.handle('lanvory:viewer-input', async (event, input) => {
+    if (!trustedViewer(event) || typeof sendInput !== 'function') return { ok: false };
+    const entry = current;
+    if (!entry || !entry.controlAllowed || !entry.target || !input || typeof input !== 'object') {
+      return { ok: false, controlAllowed: Boolean(entry?.controlAllowed) };
+    }
+    const res = await sendInput(entry.target, entry.id, input).catch(() => null);
+    if (res && typeof res.controlAllowed === 'boolean' && res.controlAllowed !== entry.controlAllowed) {
+      entry.controlAllowed = res.controlAllowed;
+      if (entry.ready && !entry.window.isDestroyed()) {
+        entry.window.webContents.send('lanvory:viewer-control-state', entry.controlAllowed);
+      }
+    }
+    return res ?? { ok: false };
+  });
 
-  function open(owner, id) {
+  function validTarget(target) {
+    return (
+      target &&
+      typeof target === 'object' &&
+      typeof target.adapter === 'string' &&
+      typeof target.endpoint === 'string' &&
+      typeof target.fingerprint === 'string' &&
+      /^[a-f0-9]{64}$/i.test(target.fingerprint)
+    );
+  }
+
+  function open(owner, id, target) {
     if (current?.id === id && !current.window.isDestroyed()) {
+      if (validTarget(target)) current.target = target;
       current.window.focus();
       return;
     }
@@ -62,6 +89,8 @@ function createScreenViewer({ pullFrame } = {}) {
       window: viewer,
       id,
       ready: false,
+      target: validTarget(target) ? target : undefined,
+      controlAllowed: latest?.id === id ? Boolean(latest.controlAllowed) : false,
       sequence: latest?.id === id ? (latest.sequence ?? 0) : 0,
       frame: latest?.id === id ? latest.frame : undefined,
       gop: latest?.id === id && latest.gop ? [...latest.gop] : undefined,
@@ -91,6 +120,9 @@ function createScreenViewer({ pullFrame } = {}) {
     viewer.once('closed', () => {
       if (current !== entry) return;
       current = undefined;
+      if (entry.controlAllowed && entry.target && typeof sendInput === 'function') {
+        void sendInput(entry.target, entry.id, { type: 'release_all' }).catch(() => {});
+      }
       if (!contents.isDestroyed()) contents.setBackgroundThrottling(restore);
     });
     viewer
@@ -98,6 +130,7 @@ function createScreenViewer({ pullFrame } = {}) {
       .then(() => {
         if (viewer.isDestroyed() || current !== entry) return;
         entry.ready = true;
+        viewer.webContents.send('lanvory:viewer-control-state', entry.controlAllowed);
         if (entry.gop?.length) {
           for (const gopFrame of entry.gop) {
             viewer.webContents.send('lanvory:viewer-frame', gopFrame);
@@ -121,6 +154,14 @@ function createScreenViewer({ pullFrame } = {}) {
         if (entry?.id === id) close();
       }
       return;
+    }
+    const controlAllowed = reply.controlAllowed === true;
+    if (latest?.id === id) latest.controlAllowed = controlAllowed;
+    if (entry?.id === id && entry.controlAllowed !== controlAllowed) {
+      entry.controlAllowed = controlAllowed;
+      if (entry.ready && !entry.window.isDestroyed()) {
+        entry.window.webContents.send('lanvory:viewer-control-state', controlAllowed);
+      }
     }
     if (
       typeof reply.frame !== 'string' ||
@@ -158,7 +199,7 @@ function createScreenViewer({ pullFrame } = {}) {
       }
     }
     const seq = typeof reply.sequence === 'number' ? reply.sequence : 0;
-    latest = { id, frame, gop, sequence: seq };
+    latest = { id, frame, gop, sequence: seq, controlAllowed };
     if (!entry || entry.id !== id || entry.window.isDestroyed()) return;
     if (seq > entry.sequence) entry.sequence = seq;
     entry.frame = frame;

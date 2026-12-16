@@ -19,13 +19,22 @@
         <span id="stream-codec"></span>
       </div>
       <div class="actions">
+        <button
+          id="control-toggle"
+          type="button"
+          aria-pressed="false"
+          title="Control this screen (Ctrl+Shift+Esc to release)"
+          hidden
+        >
+          Control
+        </button>
         <button id="fullscreen" type="button" aria-pressed="false">
           Full screen
         </button>
         <button id="close" type="button">Close viewer</button>
       </div>
     </header>
-    <main>
+    <main id="viewport" tabindex="0">
       <p id="waiting" role="status">Waiting for the shared screen…</p>
       <img id="frame" alt="Shared screen from paired device" hidden />
       <video id="video-frame" autoplay playsinline muted hidden></video>

@@ -109,7 +109,7 @@ xattr -cr /Applications/Lanvory.app
 | **Device Discovery (LAN & BLE + P2P)**  | Interactive orbital Device Radar scoped to the active discovery mode (on-demand Bonjour `_lanvory._tcp` / `_lanvory._udp` on approved LAN adapters, or lazy-permission macOS CoreBluetooth + Wi-Fi P2P `AWDL` via `lanvory-nearby`), direct pair/connect from radar, and manual IPv4 endpoint fallback. |
 | **Verified Pairing & Trust**            | Ed25519 device identity (`~/.lanvory/identity.key`), mutual TLS 1.3 + QUIC (with TCP fallback), TLS-bound confirmation codes verified on both devices, and full peer-scoped cleanup (SQLite grants, audit events, transfers, and local route/name caches) when unpairing. |
 | **File Transfer (Drop)**                | Single-file offers with explicit recipient approval, streaming SHA-256 verification, atomic writes to `~/.lanvory/inbox`, cancellation, and persisted history.                                          |
-| **Screen Sharing** | Share one window or display with a paired Mac over LAN or Wi-Fi P2P (`H.264 · WebCodecs` / native `VideoToolbox` with `JPEG` / `PNG` fallback, embedded or detached **Open viewer** with codec badge). The viewer approves each session. See [Screen Sharing](docs/protocols/screen-sharing.md). |
+| **Screen Sharing** | Share one window or display with a paired Mac over LAN or Wi-Fi P2P (`H.264 · WebCodecs` / native `VideoToolbox` with `JPEG` / `PNG` fallback, embedded or detached **Open viewer** with codec badge, plus opt-in Remote Control in **Open viewer**). The viewer approves each session. See [Screen Sharing](docs/protocols/screen-sharing.md). |
 | **Browser Access** | Share a file, a view-only screen (offline-LAN **WebRTC P2P** with automatic **H.264 WebCodecs** / zero-queue **JPEG** fallback), or a registered HTTP service with a browser on the same LAN. See [Browser Access](docs/protocols/browser-access.md). |
 | **Folder Sync**                         | Send-only, receive-only, and two-way folder synchronization with SHA-256 change detection and conflict copies.                                                                                          |
 | **Live Resource Mount**                 | Share local folders with trusted peers as live WebDAV volumes (`lanvory-mount/1` over mTLS) with read-only or read-write access grants.                                                                 |
@@ -285,7 +285,7 @@ Verify, ping, pair, and manage trusted peers:
 
 ### Screen Sharing
 
-On both Macs, enable LAN, pair the devices, and open **Workspace → Screen Sharing** with **⌘9** or **Ctrl+9**. Select and preview a window or display on the sender, then invite the viewer. The viewer selects **Accept**. Either side can end the session.
+On both Macs, enable LAN, pair the devices, and open **Workspace → Screen Sharing** with **⌘9** or **Ctrl+9**. Select and preview a window or display on the sender, then invite the viewer. The viewer selects **Accept**. To allow mouse and keyboard control, the sender can toggle **Allow remote control** (requires macOS Accessibility permission) and the viewer can press **Control** inside **Open viewer**. Either side can end the session.
 
 See the [Screen Sharing guide](docs/protocols/screen-sharing.md) and [expansion roadmap](ROADMAP.md#screen-sharing-roadmap).
 

@@ -137,6 +137,47 @@
   --stop-surface: light-dark(#fde7e9, #402529);
   --stop-text: light-dark(#85222e, #ffc2c7);
 }
+.screen-session-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.screen-control-action {
+  --stop-line: var(--action-line);
+  --stop-surface: var(--selected);
+  --stop-text: var(--foreground);
+}
+.screen-control-action[aria-pressed='true'] {
+  --stop-line: var(--accent);
+  --stop-surface: color-mix(in srgb, var(--accent) 16%, var(--surface));
+  --stop-text: var(--accent);
+}
+.screen-control-action:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+.screen-control-permission {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.screen-codec-pill[data-codec='control'] {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+  background: color-mix(in srgb, var(--accent) 16%, var(--surface));
+  color: var(--accent);
+}
+.screen-control-hint {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  color: var(--foreground);
+  font-size: 0.78rem;
+}
 .screen-preview-panel .screen-stop-action:hover {
   background: color-mix(in srgb, var(--stop-surface) 90%, var(--stop-text));
 }

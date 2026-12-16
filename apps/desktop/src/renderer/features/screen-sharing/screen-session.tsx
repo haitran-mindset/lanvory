@@ -15,7 +15,7 @@ import {
   type StreamContentMode,
 } from './screen-video';
 import { useEffect, useRef, useState, type RefObject } from 'react';
-import { Unplug } from 'lucide-react';
+import { MousePointerClick, Settings, Unplug } from 'lucide-react';
 import { z } from 'zod';
 import { SelectField } from '../../components/ui/select';
 import { useNotifications } from '../../components/notifications';
@@ -132,6 +132,7 @@ const view = z.object({
   lossless: z.boolean().optional(),
   h264: z.boolean().optional(),
   wait: z.boolean().optional(),
+  controlAllowed: z.boolean().optional(),
 });
 type Invitation = z.infer<typeof invitation>;
 type Session =
@@ -310,6 +311,8 @@ export function ScreenSession({
   const { notify } = useNotifications();
   const [target, setTarget] = useState('');
   const [contentMode, setContentMode] = useState<StreamContentMode>('auto');
+  const [controlAllowed, setControlAllowed] = useState(false);
+  const [controlBusy, setControlBusy] = useState(false);
   const contentModeRef = useRef<StreamContentMode>('auto');
   contentModeRef.current = contentMode;
   const sourceIdRef = useRef(sourceId);
@@ -328,6 +331,7 @@ export function ScreenSession({
     width: number;
     height: number;
   }>();
+  const [controlNeedsPermission, setControlNeedsPermission] = useState(false);
   const videoCanvas = useRef<HTMLCanvasElement | null>(null);
   const hasSession = session !== undefined;
   useEffect(() => {
@@ -367,6 +371,9 @@ export function ScreenSession({
     setImage(undefined);
     setVideoDims(undefined);
     setSession(undefined);
+    setControlAllowed(false);
+    setControlBusy(false);
+    setControlNeedsPermission(false);
     setBusy(false);
     setPhase('');
     setError(toast ? '' : message);
@@ -1082,6 +1089,7 @@ export function ScreenSession({
           return;
         }
         const { frame, sequence: next } = reply.data;
+        setControlAllowed(reply.data.controlAllowed === true);
         waitForFrame = reply.data.wait === true;
         if (reply.data.still) {
           lastFrame = Date.now();
@@ -1220,6 +1228,41 @@ export function ScreenSession({
     }
   }
 
+  async function toggleRemoteControl() {
+    if (!session || session.direction !== 'send' || controlBusy) return;
+    const next = !controlAllowed;
+    setControlBusy(true);
+    try {
+      if (next) {
+        const perm = (await window.lanvory
+          .screenSignaling('control-check', { prompt: true })
+          .catch(() => null)) as { accessibility?: boolean } | null;
+        if (!perm?.accessibility) {
+          setControlNeedsPermission(true);
+          setError(
+            'Grant Accessibility permission to Lanvory in System Settings → Privacy & Security → Accessibility to allow remote control.',
+          );
+          return;
+        }
+      }
+      setControlNeedsPermission(false);
+      const res = (await window.lanvory
+        .screenSignaling('control-allow', {
+          id: session.id,
+          adapter: session.route.adapter,
+          endpoint: session.route.endpoint,
+          fingerprint: session.route.fingerprint,
+          sourceId: sourceIdRef.current ?? '',
+          allow: next,
+        })
+        .catch(() => null)) as { allowed?: boolean } | null;
+      setControlAllowed(Boolean(res?.allowed));
+      setError('');
+    } finally {
+      setControlBusy(false);
+    }
+  }
+
   return (
     <div className="trust-form screen-session">
       {incoming && !session && (
@@ -1294,20 +1337,53 @@ export function ScreenSession({
         </>
       )}
       {(error || phase) && (
-        <InlineNotice
-          message={error || phase}
-          tone={error ? 'error' : 'info'}
-        />
+        <div className="screen-control-permission">
+          <InlineNotice
+            message={error || phase}
+            tone={error ? 'error' : 'info'}
+          />
+          {controlNeedsPermission && (
+            <button
+              type="button"
+              className="screen-stop-action screen-control-action"
+              onClick={() =>
+                void window.lanvory
+                  .screenSignaling('control-check', {
+                    prompt: true,
+                    openSettings: true,
+                  })
+                  .catch(() => {})
+              }
+            >
+              <Settings size={16} aria-hidden="true" />
+              Open Accessibility Settings
+            </button>
+          )}
+        </div>
       )}
       {session && (
-        <button
-          type="button"
-          className="screen-stop-action screen-end-session"
-          onClick={() => finish('Screen sharing stopped.', true)}
-        >
-          <Unplug size={17} aria-hidden="true" />
-          End session
-        </button>
+        <div className="screen-session-actions">
+          {session.direction === 'send' && (
+            <button
+              type="button"
+              className="screen-stop-action screen-control-action"
+              disabled={controlBusy}
+              aria-pressed={controlAllowed}
+              onClick={() => void toggleRemoteControl()}
+            >
+              <MousePointerClick size={17} aria-hidden="true" />
+              {controlAllowed ? 'Remote control: On' : 'Allow remote control'}
+            </button>
+          )}
+          <button
+            type="button"
+            className="screen-stop-action screen-end-session"
+            onClick={() => finish('Screen sharing stopped.', true)}
+          >
+            <Unplug size={17} aria-hidden="true" />
+            End session
+          </button>
+        </div>
       )}
       {(image || videoDims) && (
         <div className="screen-viewer">
@@ -1322,14 +1398,29 @@ export function ScreenSession({
               >
                 {videoDims ? 'H.264 · WebCodecs' : (image?.codec ?? 'JPEG')}
               </span>
+              {session?.direction === 'view' && controlAllowed && (
+                <span className="screen-codec-pill" data-codec="control">
+                  Remote control ready
+                </span>
+              )}
             </div>
             {session?.direction === 'view' && (
               <button
                 type="button"
                 className="screen-viewer-open"
                 onClick={() => {
+                  const route = routes[session.peer];
                   void window.lanvory
-                    .openScreenViewer(session.id)
+                    .openScreenViewer(
+                      session.id,
+                      route
+                        ? {
+                            adapter: route.adapter,
+                            endpoint: route.endpoint,
+                            fingerprint: route.fingerprint,
+                          }
+                        : undefined,
+                    )
                     .then((opened) => {
                       if (!opened)
                         notify({
@@ -1349,10 +1440,20 @@ export function ScreenSession({
                     );
                 }}
               >
-                Open viewer
+                {controlAllowed ? 'Open viewer to control' : 'Open viewer'}
               </button>
             )}
           </div>
+          {session?.direction === 'view' && controlAllowed && (
+            <div className="screen-control-hint" role="status">
+              <MousePointerClick size={14} aria-hidden="true" />
+              <span>
+                Remote control is enabled by the host. Click{' '}
+                <strong>Open viewer to control</strong>, then press{' '}
+                <strong>Control</strong> in the viewer window.
+              </span>
+            </div>
+          )}
           <div
             className="screen-viewer-image"
             role="region"

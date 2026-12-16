@@ -38,6 +38,7 @@ type lanListener struct {
 	pairs         *pairing.Manager
 	clipboard     *clipboard.Buffer
 	screenSignals *screenshare.Manager
+	screenInput   func(peer string, id string, ev screenshare.InputEvent) bool
 	syncMgr       *syncengine.Manager
 	mountReg      *mount.Registry
 
@@ -140,6 +141,9 @@ func (l *lanListener) start(adapter string, bind netip.AddrPort, advertise, enab
 		return fmt.Errorf("start peer listener: %w", err)
 	}
 	tcp.EnableScreenSignaling(l.screenSignals)
+	if l.screenInput != nil {
+		tcp.EnableScreenInput(l.screenInput)
+	}
 	tcp.EnableServiceList(func(fingerprint string) ([]string, error) {
 		return storage.AuthorizedServices(l.dir, l.device.ID, fingerprint, time.Now())
 	})
@@ -328,6 +332,9 @@ func (l *lanListener) ensureP2PPort() int {
 		return storage.AuthorizedServices(l.dir, l.device.ID, fingerprint, time.Now())
 	})
 	loop.EnableScreenSignaling(l.screenSignals)
+	if l.screenInput != nil {
+		loop.EnableScreenInput(l.screenInput)
+	}
 	if l.clipboard != nil {
 		loop.EnableClipboard(l.clipboard, func(fingerprint string) bool {
 			allowed, err := storage.HasGrant(l.dir, l.device.ID, storage.Grant{

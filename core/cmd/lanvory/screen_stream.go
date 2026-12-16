@@ -31,7 +31,7 @@ func runScreenStream(input io.Reader, output io.Writer, request func(string, io.
 			Body   json.RawMessage `json:"body"`
 		}
 		var reply json.RawMessage
-		if json.Unmarshal(scanner.Bytes(), &command) != nil || (command.Action != "send" && command.Action != "view") {
+		if json.Unmarshal(scanner.Bytes(), &command) != nil || (command.Action != "send" && command.Action != "view" && command.Action != "input") {
 			return errors.New("invalid screen stream command")
 		}
 		if request(command.Action, bytes.NewReader(command.Body), &reply) != nil || len(reply) == 0 {

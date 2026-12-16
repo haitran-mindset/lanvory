@@ -81,6 +81,14 @@ func checkedScreenReply(reply screenshare.Reply) (screenshare.Reply, error) {
 	return screenshare.Reply{}, screenshare.ErrUnavailable
 }
 
+// EnableScreenInput registers a handler for authenticated remote input events.
+func (l *Listener) EnableScreenInput(handler func(peer string, id string, ev screenshare.InputEvent) bool) {
+	if l == nil {
+		return
+	}
+	l.screenInput = handler
+}
+
 // EnableScreenSignaling opts an already scoped TCP listener into screen invitations.
 func (l *Listener) EnableScreenSignaling(manager *screenshare.Manager) {
 	if l == nil || l.trusted == nil || manager == nil {
@@ -125,13 +133,27 @@ func (l *Listener) receiveScreenSignal(ctx context.Context, session *tls.Conn, r
 		} else {
 			return
 		}
-		if err != nil || (streamID != "" && (request.ID != streamID || request.Action != "frame" || !request.Stream)) {
+		if err != nil || (streamID != "" && (request.ID != streamID || (request.Action != "frame" && request.Action != "input") || (request.Action == "frame" && !request.Stream))) {
 			return
 		}
 		// The request may have arrived while blocked on the socket.
 		trusted, err := l.trusted(pin.String())
 		if err != nil || !trusted || !l.currentScope(remote) {
 			return
+		}
+		if request.Action == "input" {
+			if request.Input == nil || l.screenInput == nil || !l.screenInput(pin.String(), request.ID, *request.Input) {
+				_ = output.Encode(screenshare.Reply{State: "forbidden"})
+				return
+			}
+			if output.Encode(screenshare.Reply{State: "accepted", Answer: "ok", ControlAllowed: true}) != nil {
+				return
+			}
+			streamID = request.ID
+			if session.SetDeadline(time.Now().Add(15*time.Second)) != nil {
+				return
+			}
+			continue
 		}
 		reply, err := l.screenSignaling.Handle(pin.String(), request)
 		if err != nil {
@@ -197,6 +219,22 @@ func (s *ScreenFrameStream) Send(ctx context.Context, adapter string, endpoint n
 	if request.Action != "frame" || !request.Stream {
 		return screenshare.Reply{}, screenshare.ErrUnavailable
 	}
+	return s.sendStream(ctx, adapter, endpoint, pin, key, request, inventory, hasEndpoint)
+}
+
+func (s *ScreenFrameStream) SendInput(ctx context.Context, adapter string, endpoint netip.AddrPort, pin Fingerprint,
+	key ed25519.PrivateKey, id string, ev screenshare.InputEvent, inventory func() ([]networking.Interface, error),
+	hasEndpoint func(string) bool) (screenshare.Reply, error) {
+	return s.sendStream(ctx, adapter, endpoint, pin, key, screenshare.Request{
+		Action: "input",
+		ID:     id,
+		Input:  &ev,
+	}, inventory, hasEndpoint)
+}
+
+func (s *ScreenFrameStream) sendStream(ctx context.Context, adapter string, endpoint netip.AddrPort, pin Fingerprint,
+	key ed25519.PrivateKey, request screenshare.Request, inventory func() ([]networking.Interface, error),
+	hasEndpoint func(string) bool) (screenshare.Reply, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.adapter != adapter || s.endpoint != endpoint || s.pin != pin || s.id != request.ID || s.binary != request.Binary {
@@ -267,7 +305,12 @@ func (s *ScreenFrameStream) Send(ctx context.Context, adapter string, endpoint n
 	if s.timer != nil {
 		s.timer.Stop()
 	}
-	reply, err := checkedScreenReply(reply)
+	var err error
+	if request.Action == "input" && reply.State == "accepted" {
+		err = nil
+	} else {
+		reply, err = checkedScreenReply(reply)
+	}
 	if err != nil || reply.State != "accepted" {
 		s.close()
 		return reply, err

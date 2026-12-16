@@ -8,7 +8,7 @@ contextBridge.exposeInMainWorld('lanvory', {
     ipcRenderer.on('lanvory:stop-screen-sharing', listener);
     return () => ipcRenderer.removeListener('lanvory:stop-screen-sharing', listener);
   },
-  openScreenViewer: (id) => ipcRenderer.invoke('lanvory:open-screen-viewer', id),
+  openScreenViewer: (id, target) => ipcRenderer.invoke('lanvory:open-screen-viewer', id, target),
   screenPreviewAvailable: () => ipcRenderer.invoke('lanvory:screen-preview-available'),
   openScreenRecordingSettings: () => ipcRenderer.invoke('lanvory:screen-preview-settings'),
   releaseScreenPreview: () => ipcRenderer.invoke('lanvory:screen-preview-release'),

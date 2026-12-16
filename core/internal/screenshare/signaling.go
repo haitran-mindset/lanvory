@@ -31,29 +31,46 @@ const (
 
 var ErrUnavailable = errors.New("screen sharing invitation unavailable")
 
+type InputEvent struct {
+	Type   string  `json:"type"`
+	X      float64 `json:"x,omitempty"`
+	Y      float64 `json:"y,omitempty"`
+	DX     float64 `json:"dx,omitempty"`
+	DY     float64 `json:"dy,omitempty"`
+	Button string  `json:"button,omitempty"`
+	Code   string  `json:"code,omitempty"`
+	Shift  bool    `json:"shift,omitempty"`
+	Ctrl   bool    `json:"ctrl,omitempty"`
+	Alt    bool    `json:"alt,omitempty"`
+	Meta   bool    `json:"meta,omitempty"`
+}
+
 type Request struct {
-	Action    string    `json:"action"`
-	ID        string    `json:"id"`
-	Offer     string    `json:"offer,omitempty"`
-	HD        bool      `json:"hd,omitempty"`
-	UHD       bool      `json:"uhd,omitempty"`
-	CreatedAt time.Time `json:"createdAt,omitzero"`
-	Frame     []byte    `json:"frame,omitempty"`
-	Sequence  uint64    `json:"sequence,omitempty"`
-	Stream    bool      `json:"stream,omitempty"`
-	Binary    bool      `json:"binary,omitempty"`
-	Still     bool      `json:"still,omitempty"`
+	Action    string      `json:"action"`
+	ID        string      `json:"id"`
+	Offer     string      `json:"offer,omitempty"`
+	HD        bool        `json:"hd,omitempty"`
+	UHD       bool        `json:"uhd,omitempty"`
+	CreatedAt time.Time   `json:"createdAt,omitzero"`
+	Frame     []byte      `json:"frame,omitempty"`
+	Sequence  uint64      `json:"sequence,omitempty"`
+	Stream    bool        `json:"stream,omitempty"`
+	Binary    bool        `json:"binary,omitempty"`
+	Still     bool        `json:"still,omitempty"`
+	Control   *bool       `json:"control,omitempty"`
+	Input     *InputEvent `json:"input,omitempty"`
 }
 
 type Reply struct {
-	State    string `json:"state"`
-	Answer   string `json:"answer,omitempty"`
-	Stream   bool   `json:"stream,omitempty"`
-	Binary   bool   `json:"binary,omitempty"`
-	Still    bool   `json:"still,omitempty"`
-	Lossless bool   `json:"lossless,omitempty"`
-	Regions  bool   `json:"regions,omitempty"`
-	H264     bool   `json:"h264,omitempty"`
+	State          string `json:"state"`
+	Answer         string `json:"answer,omitempty"`
+	Stream         bool   `json:"stream,omitempty"`
+	Binary         bool   `json:"binary,omitempty"`
+	Still          bool   `json:"still,omitempty"`
+	Lossless       bool   `json:"lossless,omitempty"`
+	Regions        bool   `json:"regions,omitempty"`
+	H264           bool   `json:"h264,omitempty"`
+	ControlAllowed bool   `json:"controlAllowed,omitempty"`
 }
 
 type Invitation struct {
@@ -66,13 +83,14 @@ type Invitation struct {
 }
 
 type View struct {
-	State     string  `json:"state"`
-	Frame     []byte  `json:"frame,omitempty"`
-	Sequence  uint64  `json:"sequence,omitempty"`
-	Wait      bool    `json:"wait,omitempty"`
-	Still     bool    `json:"still,omitempty"`
-	BaseFrame []byte  `json:"baseFrame,omitempty"`
-	Region    *Region `json:"region,omitempty"`
+	State          string  `json:"state"`
+	Frame          []byte  `json:"frame,omitempty"`
+	Sequence       uint64  `json:"sequence,omitempty"`
+	Wait           bool    `json:"wait,omitempty"`
+	Still          bool    `json:"still,omitempty"`
+	BaseFrame      []byte  `json:"baseFrame,omitempty"`
+	Region         *Region `json:"region,omitempty"`
+	ControlAllowed bool    `json:"controlAllowed,omitempty"`
 }
 
 type h264Packet struct {
@@ -82,16 +100,17 @@ type h264Packet struct {
 
 type session struct {
 	Invitation
-	CreatedAt    time.Time
-	reply        Reply
-	frame        []byte
-	sequence     uint64
-	frameAt      time.Time
-	still        bool
-	base         []byte
-	baseSequence uint64
-	region       *Region
-	h264Queue    []h264Packet
+	CreatedAt      time.Time
+	reply          Reply
+	frame          []byte
+	sequence       uint64
+	frameAt        time.Time
+	still          bool
+	base           []byte
+	baseSequence   uint64
+	region         *Region
+	h264Queue      []h264Packet
+	controlAllowed bool
 }
 
 type Manager struct {
@@ -219,7 +238,12 @@ func (m *Manager) Handle(peer string, req Request) (Reply, error) {
 			current.base = nil
 			current.region = nil
 			current.h264Queue = nil
+			current.controlAllowed = false
 			current.ExpiresAt = now.Add(inviteLifetime + 10*time.Second)
+		}
+		if req.Control != nil && current.reply.State == "accepted" {
+			current.controlAllowed = *req.Control
+			current.reply.ControlAllowed = current.controlAllowed
 		}
 		if req.Still {
 			if current.reply.State != "accepted" || len(current.frame) == 0 {
@@ -232,7 +256,7 @@ func (m *Manager) Handle(peer string, req Request) (Reply, error) {
 		return Reply{}, ErrUnavailable
 	}
 	m.sessions[req.ID] = current
-	if req.Action == "frame" || req.Action == "stop" {
+	if req.Action == "frame" || req.Action == "stop" || req.Control != nil {
 		m.signalChange()
 	}
 	return current.reply, nil
@@ -384,7 +408,11 @@ func (m *Manager) view(id string, after uint64, trusted func(string) bool) View 
 	if !exists || !trusted(current.Peer) {
 		return View{State: "stopped"}
 	}
-	view := View{State: current.reply.State, Wait: current.reply.State == "accepted"}
+	view := View{
+		State:          current.reply.State,
+		Wait:           current.reply.State == "accepted",
+		ControlAllowed: current.controlAllowed,
+	}
 	if current.reply.State == "accepted" && now.Sub(current.frameAt) <= 3*time.Second {
 		view.Still = current.still
 		if current.sequence > after {

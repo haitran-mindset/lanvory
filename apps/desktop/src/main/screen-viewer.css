@@ -89,3 +89,15 @@ canvas {
 #waiting {
   color: #a9b8b1;
 }
+main:focus {
+  outline: none;
+}
+main[data-controlling='true'] {
+  cursor: crosshair;
+  box-shadow: inset 0 0 0 2px rgba(83, 232, 154, 0.55);
+}
+#control-toggle[aria-pressed='true'] {
+  background: #143d2d;
+  border-color: #53e89a;
+  color: #9bf3c2;
+}

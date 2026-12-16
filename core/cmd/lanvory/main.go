@@ -144,6 +144,9 @@ func run(arguments []string) error {
 		if arguments[1] == "stream" {
 			return screenStream(ctx, dir, os.Stdin, os.Stdout)
 		}
+		if arguments[1] == "input-stream" {
+			return local.ScreenInputStream(ctx, dir, os.Stdout)
+		}
 		var response json.RawMessage
 		var body io.Reader
 		if arguments[1] != "pending" {

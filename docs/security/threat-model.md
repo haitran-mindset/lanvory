@@ -22,7 +22,7 @@ Folder Sync checks a per-peer folder grant before accepting the session and veri
 
 ## Screen Sharing
 
-A saved trust relationship allows a peer to send an invitation. The viewer must accept before the daemon will expose frames. The sender grants macOS capture access, selects a source, and confirms the local preview. Scoped mutual TLS authenticates peer requests. Frame size and dimensions are bounded, and the receiver keeps the latest frame in memory. The viewer can still copy visible material using OS tools. See the [Screen Sharing protocol](../protocols/screen-sharing.md).
+A saved trust relationship allows a peer to send an invitation. The viewer must accept before the daemon will expose frames. The sender grants macOS capture access, selects a source, and confirms the local preview. Scoped mutual TLS authenticates peer requests. Frame size and dimensions are bounded, and the receiver keeps the latest frame in memory. Remote Control is disabled by default, requires an explicit host toggle plus macOS Accessibility permission, is restricted to paired devices in **Open viewer** over authenticated mTLS (never Browser Access), and can be revoked anytime. The viewer can still copy visible material using OS tools. See the [Screen Sharing protocol](../protocols/screen-sharing.md).
 
 ## Browser Access
 

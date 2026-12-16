@@ -39,6 +39,7 @@ type Listener struct {
 	serviceList      bridge.ListLookup
 	pairs            *pairing.Manager
 	screenSignaling  *screenshare.Manager
+	screenInput      func(peer string, id string, ev screenshare.InputEvent) bool
 	clipboardBuf     *clipboard.Buffer
 	clipboardAllowed func(string) bool
 	syncMgr          *syncengine.Manager

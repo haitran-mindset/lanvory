@@ -55,7 +55,7 @@ try {
 } catch (error) {
   if (error.code !== 'ENOENT') throw error;
 }
-const packagedBinaries = [...binaries, path.join(binaryDir, 'screen-permission.node')];
+const packagedBinaries = [...binaries, path.join(binaryDir, 'screen-permission.node'), path.join(binaryDir, 'input-control.node')];
 if (hasNearbyBinary) packagedBinaries.push(nearbyBinary);
 const screenCaptureBinary = path.join(binaryDir, 'lanvory-screen-capture');
 try {

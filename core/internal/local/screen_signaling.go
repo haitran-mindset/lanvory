@@ -24,22 +24,32 @@ const screenRoute = "/v1/screen-signaling"
 const screenViewLimit = screenshare.MaxMessage
 
 type screenCommand struct {
-	Adapter     string              `json:"adapter"`
-	Endpoint    string              `json:"endpoint"`
-	Fingerprint string              `json:"fingerprint"`
-	Signal      screenshare.Request `json:"signal"`
-	ID          string              `json:"id"`
-	Accept      bool                `json:"accept"`
-	After       uint64              `json:"after"`
-	Answer      string              `json:"answer"`
-	Wait        bool                `json:"wait,omitempty"`
-	SourceID    string              `json:"sourceId,omitempty"`
-	ContentMode string              `json:"contentMode,omitempty"`
+	Adapter     string                  `json:"adapter"`
+	Endpoint    string                  `json:"endpoint"`
+	Fingerprint string                  `json:"fingerprint"`
+	Signal      screenshare.Request     `json:"signal"`
+	ID          string                  `json:"id"`
+	Accept      bool                    `json:"accept"`
+	After       uint64                  `json:"after"`
+	Answer      string                  `json:"answer"`
+	Wait        bool                    `json:"wait,omitempty"`
+	SourceID    string                  `json:"sourceId,omitempty"`
+	ContentMode string                  `json:"contentMode,omitempty"`
+	Allow       bool                    `json:"allow,omitempty"`
+	Prompt      bool                    `json:"prompt,omitempty"`
+	Input       *screenshare.InputEvent `json:"input,omitempty"`
 }
 
 func WithScreenSignaling(next http.Handler, manager *screenshare.Manager, device Device, dir string, key ed25519.PrivateKey, hasP2PEndpoint func(string) bool) http.Handler {
+	return WithScreenSignalingInput(next, manager, device, dir, key, hasP2PEndpoint, nil)
+}
+
+func WithScreenSignalingInput(next http.Handler, manager *screenshare.Manager, device Device, dir string, key ed25519.PrivateKey, hasP2PEndpoint func(string) bool, inputCtrl *media.InputController) http.Handler {
 	if manager == nil {
 		return next
+	}
+	if inputCtrl == nil {
+		inputCtrl = media.NewInputController()
 	}
 	trusted := func(fingerprint string) bool {
 		ok, err := storage.IsTrustedPeer(dir, device.ID, fingerprint)
@@ -47,6 +57,7 @@ func WithScreenSignaling(next http.Handler, manager *screenshare.Manager, device
 	}
 	mux := http.NewServeMux()
 	var stream peer.ScreenFrameStream
+	var inputStream peer.ScreenFrameStream
 	var nativeMu sync.Mutex
 	var nativeSession *media.Session
 	var nativeID string
@@ -74,6 +85,34 @@ func WithScreenSignaling(next http.Handler, manager *screenshare.Manager, device
 			}
 		}
 		writeJSON(w, visible)
+	})
+	mux.HandleFunc("GET "+screenRoute+"/input-stream", func(w http.ResponseWriter, r *http.Request) {
+		ch, cancel := inputCtrl.Subscribe()
+		defer cancel()
+		w.Header().Set("Content-Type", "application/x-ndjson")
+		w.Header().Set("Cache-Control", "no-store")
+		flusher, _ := w.(http.Flusher)
+		w.WriteHeader(http.StatusOK)
+		if flusher != nil {
+			flusher.Flush()
+		}
+		enc := json.NewEncoder(w)
+		for {
+			select {
+			case <-r.Context().Done():
+				return
+			case dispatch, ok := <-ch:
+				if !ok {
+					return
+				}
+				if err := enc.Encode(dispatch); err != nil {
+					return
+				}
+				if flusher != nil {
+					flusher.Flush()
+				}
+			}
+		}
 	})
 	mux.HandleFunc("POST "+screenRoute+"/{action}", func(w http.ResponseWriter, r *http.Request) {
 		var command screenCommand
@@ -162,6 +201,8 @@ func WithScreenSignaling(next http.Handler, manager *screenshare.Manager, device
 			http.Error(w, screenshare.ErrUnavailable.Error(), http.StatusConflict)
 		case "stop":
 			stopNative(command.ID)
+			inputCtrl.Stop(command.ID)
+			inputStream.Stop(command.ID)
 			if manager.Stop(command.ID) != nil {
 				http.Error(w, screenshare.ErrUnavailable.Error(), http.StatusConflict)
 				return
@@ -220,8 +261,50 @@ func WithScreenSignaling(next http.Handler, manager *screenshare.Manager, device
 			writeJSON(w, map[string]any{"started": true})
 		case "native-stop":
 			stopNative(command.ID)
+			inputCtrl.Stop(command.ID)
+			inputStream.Stop(command.ID)
 			stream.Stop(command.ID)
 			w.WriteHeader(http.StatusNoContent)
+		case "control-check":
+			ok, err := media.CheckAccessibility(command.Prompt)
+			if err != nil {
+				writeJSON(w, map[string]any{"accessibility": false, "unsupported": true})
+				return
+			}
+			writeJSON(w, map[string]any{"accessibility": ok})
+		case "control-allow":
+			if !trusted(command.Fingerprint) || command.ID == "" {
+				writeJSON(w, map[string]any{"allowed": false, "accessibility": false})
+				return
+			}
+			allowed, accessibility, _ := inputCtrl.SetAllowed(command.ID, command.Fingerprint, command.SourceID, command.Allow)
+			if command.Adapter != "" && command.Endpoint != "" {
+				if endpoint, pin, err := verificationInput(command.Adapter, command.Endpoint, command.Fingerprint); err == nil {
+					req := screenshare.Request{Action: "status", ID: command.ID, Control: &allowed}
+					if command.Adapter == "p2p" {
+						_, _ = peer.SendScreenSignalLoopback(r.Context(), endpoint, pin, key, req, hasP2PEndpoint)
+					} else {
+						_, _ = peer.SendScreenSignal(r.Context(), command.Adapter, endpoint, pin, key, req, inventory)
+					}
+				}
+			}
+			writeJSON(w, map[string]any{"allowed": allowed, "accessibility": accessibility})
+		case "input":
+			if !trusted(command.Fingerprint) || command.ID == "" || command.Input == nil {
+				writeJSON(w, map[string]any{"ok": false})
+				return
+			}
+			endpoint, pin, err := verificationInput(command.Adapter, command.Endpoint, command.Fingerprint)
+			if err != nil {
+				writeJSON(w, map[string]any{"ok": false})
+				return
+			}
+			reply, sendErr := inputStream.SendInput(r.Context(), command.Adapter, endpoint, pin, key, command.ID, *command.Input, inventory, hasP2PEndpoint)
+			if sendErr != nil {
+				writeJSON(w, map[string]any{"ok": false, "controlAllowed": false})
+				return
+			}
+			writeJSON(w, map[string]any{"ok": reply.State == "accepted", "controlAllowed": reply.ControlAllowed})
 		default:
 			http.NotFound(w, r)
 		}
@@ -234,7 +317,7 @@ func ScreenSignaling(ctx context.Context, dir, action string, body io.Reader, re
 	switch action {
 	case "pending":
 		return requestLocal(ctx, dir, http.MethodGet, screenRoute+"/pending", result)
-	case "send", "native-start":
+	case "send", "native-start", "control-check", "control-allow", "input":
 		return requestLocalTimedBody(ctx, dir, http.MethodPost, screenRoute+"/"+action, body, result, 8*time.Second)
 	case "view":
 		return requestLocalBody(ctx, dir, http.MethodPost, screenRoute+"/"+action, body, result)
@@ -249,7 +332,7 @@ func ScreenSignaling(ctx context.Context, dir, action string, body io.Reader, re
 func OpenScreenMedia(dir string) (request func(context.Context, string, io.Reader, *json.RawMessage) error, closeIdle func()) {
 	client := newLocalClient(dir, 3*time.Second)
 	return func(ctx context.Context, action string, body io.Reader, result *json.RawMessage) error {
-		if action != "send" && action != "view" {
+		if action != "send" && action != "view" && action != "input" {
 			return screenshare.ErrUnavailable
 		}
 		if err := checkPrivateDir(dir); err != nil {
@@ -258,4 +341,26 @@ func OpenScreenMedia(dir string) (request func(context.Context, string, io.Reade
 		}
 		return requestWithLocalClient(ctx, client, http.MethodPost, screenRoute+"/"+action, body, result)
 	}, client.CloseIdleConnections
+}
+
+func ScreenInputStream(ctx context.Context, dir string, out io.Writer) error {
+	if err := checkPrivateDir(dir); err != nil {
+		return err
+	}
+	client := newLocalClient(dir, 0)
+	defer client.CloseIdleConnections()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://lanvory.local"+screenRoute+"/input-stream", nil)
+	if err != nil {
+		return err
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return screenshare.ErrUnavailable
+	}
+	_, err = io.Copy(out, resp.Body)
+	return err
 }

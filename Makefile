@@ -14,7 +14,8 @@ build-core:
 	fi
 	@if [ "$$(uname -s)" = "Darwin" ]; then \
 		node_headers=$$(node -p "require('path').resolve(require('fs').realpathSync(process.execPath), '../../include/node')") && \
-		xcrun clang -O2 -bundle -undefined dynamic_lookup -mmacosx-version-min=10.15 -I "$$node_headers" -framework CoreGraphics core/native/darwin/screen-permission.c -o bin/screen-permission.node; \
+		xcrun clang -O2 -bundle -undefined dynamic_lookup -mmacosx-version-min=10.15 -I "$$node_headers" -framework CoreGraphics core/native/darwin/screen-permission.c -o bin/screen-permission.node && \
+		xcrun clang -O2 -bundle -undefined dynamic_lookup -mmacosx-version-min=10.15 -I "$$node_headers" -framework CoreGraphics -framework ApplicationServices core/native/darwin/input-control.c -o bin/input-control.node; \
 	fi
 
 build-desktop:

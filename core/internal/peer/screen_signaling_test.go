@@ -251,3 +251,87 @@ func TestScreenSignalingOverRegisteredP2PBridge(t *testing.T) {
 		t.Fatalf("stop: %+v %v", reply, err)
 	}
 }
+
+func TestScreenInputStream(t *testing.T) {
+	serverPublic, serverKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	viewerPublic, viewerKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	config, err := identityTLS(serverKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	serverPin := Fingerprint(sha256.Sum256(serverPublic))
+	viewerPin := Fingerprint(sha256.Sum256(viewerPublic)).String()
+	var allowed atomic.Bool
+	var received []screenshare.InputEvent
+	listener := &Listener{
+		name: "lo0", index: 0, source: netip.MustParseAddr("127.0.0.1"), config: config,
+		trusted:   func(pin string) (bool, error) { return pin == viewerPin, nil },
+		inventory: func() ([]networking.Interface, error) { return nil, nil },
+	}
+	listener.EnableScreenSignaling(screenshare.New())
+	listener.EnableScreenInput(func(peer, id string, ev screenshare.InputEvent) bool {
+		if !allowed.Load() || peer != viewerPin || id != "session-1" {
+			return false
+		}
+		received = append(received, ev)
+		return true
+	})
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func(c net.Conn) {
+				defer c.Close()
+				tc := tls.Server(c, listener.config)
+				if tc.HandshakeContext(context.Background()) == nil {
+					listener.receiveScreenSignal(context.Background(), tc, netip.MustParseAddr("127.0.0.1"))
+				}
+			}(conn)
+		}
+	}()
+
+	endpoint := netip.MustParseAddrPort(ln.Addr().String())
+	hasEndpoint := func(ep string) bool { return ep == endpoint.String() }
+	var stream ScreenFrameStream
+	defer stream.close()
+
+	// Disallowed returns error and forbidden
+	_, err = stream.SendInput(context.Background(), "p2p", endpoint, serverPin, viewerKey, "session-1", screenshare.InputEvent{
+		Type: "move", X: 0.25, Y: 0.75,
+	}, nil, hasEndpoint)
+	if err == nil {
+		t.Fatal("expected error when remote control is disabled")
+	}
+
+	// Allowed returns accepted + ControlAllowed: true and delivers multiple events
+	allowed.Store(true)
+	reply, err := stream.SendInput(context.Background(), "p2p", endpoint, serverPin, viewerKey, "session-1", screenshare.InputEvent{
+		Type: "move", X: 0.4, Y: 0.6,
+	}, nil, hasEndpoint)
+	if err != nil || reply.State != "accepted" || !reply.ControlAllowed {
+		t.Fatalf("unexpected move reply: %+v err=%v", reply, err)
+	}
+	reply, err = stream.SendInput(context.Background(), "p2p", endpoint, serverPin, viewerKey, "session-1", screenshare.InputEvent{
+		Type: "down", Button: "left", X: 0.4, Y: 0.6,
+	}, nil, hasEndpoint)
+	if err != nil || reply.State != "accepted" || !reply.ControlAllowed {
+		t.Fatalf("unexpected down reply: %+v err=%v", reply, err)
+	}
+	if len(received) != 2 || received[0].Type != "move" || received[1].Type != "down" {
+		t.Fatalf("unexpected received events: %+v", received)
+	}
+}

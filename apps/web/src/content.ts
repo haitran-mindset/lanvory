@@ -14,11 +14,11 @@ export const features = [
     title: 'Screen Sharing',
     icon: ScreenShare,
     description:
-      'Share a window or display directly with a paired Mac over LAN or Bluetooth + Wi-Fi P2P, with hardware-accelerated H.264 and lossless still frames.',
+      'Share a window or display directly with a paired Mac over LAN or Bluetooth + Wi-Fi P2P, with hardware-accelerated H.264, lossless still frames, and optional Remote Control.',
     highlights: [
       'Auto, Code & Text (sharp PNG), and 60 FPS Motion modes',
       'Native ScreenCaptureKit + VideoToolbox H.264 with Adaptive Bitrate & JPEG/PNG fallback',
-      'Live codec & resolution badge in both embedded and detached fullscreen viewers',
+      'Optional Remote Control (mouse, scroll & keyboard) in Open viewer with host opt-in',
     ],
     flow: ['Choose a source', 'Pick stream mode', 'Accept & view'],
     guide: 'docs/protocols/screen-sharing.md',
@@ -188,7 +188,7 @@ export const copy = {
     ],
     [
       'Can the viewer control the shared Mac?',
-      'Screen Sharing is currently view-only. Optional mouse and keyboard control with separate approval is on the roadmap.',
+      'Yes, between paired Macs. Screen Sharing starts view-only by default; the host can toggle Allow remote control (requires macOS Accessibility permission), and the viewer can then click Open viewer to control → Control (press Ctrl+Shift+Esc to release). Browser Access remains view-only.',
     ],
     [
       'Where do received files go?',
@@ -202,38 +202,31 @@ export const copy = {
   roadmap: [
     {
       phase: 'Available',
-      title: 'macOS desktop',
+      title: 'macOS desktop & Remote Control',
       icon: Laptop,
       description:
-        'Apple Silicon and Intel builds with interactive Device Radar, H.264 Screen Sharing (Auto, Code & Text, 60 FPS Motion), offline-LAN WebRTC Browser Access, 1-click Folder Sync, Live Resource Mount, Service Bridge, and Activity Insights.',
+        'Apple Silicon and Intel builds with Device Radar, H.264 Screen Sharing (Auto, Code & Text, 60 FPS Motion), opt-in Remote Control in Open viewer, offline-LAN WebRTC Browser Access, 1-click Folder Sync, Live Resource Mount, Service Bridge, and Activity Insights.',
     },
     {
       phase: 'Current focus',
-      title: 'Screen Sharing and Browser Access validation',
+      title: 'Two-Mac & Browser Access validation',
       icon: Network,
       description:
-        'Measure Screen Sharing clarity and latency on two Macs. Test Browser Access on mobile and desktop browsers, including QR downloads, guest approval, and revocation.',
-    },
-    {
-      phase: 'Next', title: 'Signed macOS releases', icon: ShieldCheck,
-      description: 'Add Apple Developer ID signing and notarization to simplify installation and prepare for in-app updates.',
+        'Verify Screen Sharing clarity, Remote Control responsiveness, and latency across two physical Macs. Test Browser Access on mobile and desktop browsers, including QR downloads, guest approval, and revocation.',
     },
     {
       phase: 'Next',
-      title: 'Optional remote control',
-      icon: SlidersHorizontal,
+      title: 'Signed macOS releases',
+      icon: ShieldCheck,
       description:
-        'Plan mouse and keyboard control for paired Macs, with separate approval from the person sharing and a visible way to stop control.',
+        'Add Apple Developer ID signing and notarization to simplify installation and prepare for in-app updates.',
     },
     {
       phase: 'Future',
-      title: 'Optional system audio',
-      icon: ScreenShare,
-      description: 'Evaluate sharing system audio with separate approval.',
-    },
-    {
-      phase: 'Future', title: 'Windows and Linux', icon: Monitor,
-      description: 'Bring Lanvory to Windows and Linux desktops.',
+      title: 'System audio, Windows & Linux',
+      icon: Monitor,
+      description:
+        'Evaluate optional system audio with separate approval, and bring Lanvory to Windows and Linux desktops.',
     },
   ],
   back: 'Back to top',
@@ -368,7 +361,7 @@ export const comparison = {
       id: 'teamviewer',
       replaces: 'TeamViewer Remote',
       role: 'Screen Sharing',
-      capability: 'Direct view-only sessions between paired Macs',
+      capability: 'View-only or opt-in remote control between paired Macs',
     },
     {
       id: 'browser-access',
@@ -432,7 +425,7 @@ export const comparison = {
       pairs: [
         [
           'Remote sessions with mouse and keyboard control',
-          'View-only Screen Sharing with an invitation the viewer accepts',
+          'View-only by default, with optional Remote Control in Open viewer when enabled by the host',
         ],
         [
           'LAN mode connects by local IP address after incoming LAN connections are enabled',

@@ -8,8 +8,13 @@ const regionCtx = regionCanvas.getContext('2d', {
 const dimensions = document.getElementById('dimensions');
 const streamCodec = document.getElementById('stream-codec');
 const waiting = document.getElementById('waiting');
-const fullscreen = document.getElementById('fullscreen');
+const fullscreen = document.querySelector('#fullscreen');
+const controlToggle = document.querySelector('#control-toggle');
+const viewport = document.querySelector('#viewport');
 let isFullscreen = false;
+let controlAllowed = false;
+let controlActive = false;
+let lastMoveSent = 0;
 let latest;
 let drawing = false;
 let decodedBase;
@@ -339,6 +344,190 @@ window.screenViewer.onFullscreen((active) => {
   fullscreen.setAttribute('aria-pressed', String(active));
   fullscreen.textContent = active ? 'Exit full screen' : 'Full screen';
 });
+
+function setControlActive(active) {
+  const next = Boolean(active && controlAllowed);
+  if (controlActive === next) return;
+  controlActive = next;
+  if (controlToggle) {
+    controlToggle.setAttribute('aria-pressed', String(next));
+    controlToggle.textContent = next ? 'Controlling' : 'Control';
+  }
+  if (viewport) viewport.dataset.controlling = String(next);
+  if (next) {
+    viewport?.focus();
+  } else {
+    void window.screenViewer.sendInput({ type: 'release_all' }).catch(() => {});
+  }
+}
+
+window.screenViewer.onControlState((allowed) => {
+  controlAllowed = Boolean(allowed);
+  if (controlToggle) controlToggle.hidden = !controlAllowed;
+  if (!controlAllowed && controlActive) setControlActive(false);
+});
+
+controlToggle?.addEventListener('click', () => {
+  setControlActive(!controlActive);
+});
+
+function activeMediaElement() {
+  if (videoFrame && !videoFrame.hidden && videoFrame.videoWidth > 0) {
+    return { el: videoFrame, w: videoFrame.videoWidth, h: videoFrame.videoHeight };
+  }
+  if (regionCanvas && !regionCanvas.hidden && regionCanvas.width > 0) {
+    return { el: regionCanvas, w: regionCanvas.width, h: regionCanvas.height };
+  }
+  if (image && !image.hidden && image.naturalWidth > 0) {
+    return { el: image, w: image.naturalWidth, h: image.naturalHeight };
+  }
+  return null;
+}
+
+function normalizedPoint(event) {
+  const media = activeMediaElement();
+  if (!media) return null;
+  const rect = media.el.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return null;
+  const mediaRatio = media.w / media.h;
+  const boxRatio = rect.width / rect.height;
+  let drawW = rect.width;
+  let drawH = rect.height;
+  let offsetX = 0;
+  let offsetY = 0;
+  if (boxRatio > mediaRatio) {
+    drawW = rect.height * mediaRatio;
+    offsetX = (rect.width - drawW) / 2;
+  } else {
+    drawH = rect.width / mediaRatio;
+    offsetY = (rect.height - drawH) / 2;
+  }
+  const x = Math.max(0, Math.min(1, (event.clientX - rect.left - offsetX) / drawW));
+  const y = Math.max(0, Math.min(1, (event.clientY - rect.top - offsetY) / drawH));
+  return { x, y };
+}
+
+function buttonName(btn) {
+  if (btn === 2) return 'right';
+  if (btn === 1) return 'middle';
+  return 'left';
+}
+
+function modifierState(event) {
+  return {
+    shift: event.shiftKey,
+    ctrl: event.ctrlKey,
+    alt: event.altKey,
+    meta: event.metaKey,
+  };
+}
+
+viewport?.addEventListener('pointermove', (event) => {
+  if (!controlActive) return;
+  const now = performance.now();
+  if (now - lastMoveSent < 16) return;
+  const pt = normalizedPoint(event);
+  if (!pt) return;
+  lastMoveSent = now;
+  void window.screenViewer.sendInput({ type: 'move', x: pt.x, y: pt.y });
+});
+
+viewport?.addEventListener('pointerdown', (event) => {
+  if (!controlActive) return;
+  event.preventDefault();
+  viewport.focus();
+  try {
+    viewport.setPointerCapture?.(event.pointerId);
+  } catch {}
+  const pt = normalizedPoint(event);
+  if (!pt) return;
+  void window.screenViewer.sendInput({
+    type: 'down',
+    button: buttonName(event.button),
+    x: pt.x,
+    y: pt.y,
+    ...modifierState(event),
+  });
+});
+
+viewport?.addEventListener('pointerup', (event) => {
+  if (!controlActive) return;
+  event.preventDefault();
+  try {
+    viewport.releasePointerCapture?.(event.pointerId);
+  } catch {}
+  const pt = normalizedPoint(event);
+  if (!pt) return;
+  void window.screenViewer.sendInput({
+    type: 'up',
+    button: buttonName(event.button),
+    x: pt.x,
+    y: pt.y,
+    ...modifierState(event),
+  });
+});
+
+viewport?.addEventListener('pointercancel', () => {
+  if (!controlActive) return;
+  void window.screenViewer.sendInput({ type: 'release_all' }).catch(() => {});
+});
+
+viewport?.addEventListener('contextmenu', (event) => {
+  if (controlActive) event.preventDefault();
+});
+
+viewport?.addEventListener(
+  'wheel',
+  (event) => {
+    if (!controlActive) return;
+    event.preventDefault();
+    const scale = event.deltaMode === 1 ? 24 : event.deltaMode === 2 ? 240 : 1;
+    const clamp = (v) => Math.max(-120, Math.min(120, v));
+    void window.screenViewer.sendInput({
+      type: 'scroll',
+      dx: clamp(-event.deltaX * scale),
+      dy: clamp(-event.deltaY * scale),
+    });
+  },
+  { passive: false },
+);
+
+window.addEventListener('keydown', (event) => {
+  if (controlActive) {
+    if (event.key === 'Escape' && event.ctrlKey && event.shiftKey) {
+      event.preventDefault();
+      setControlActive(false);
+      return;
+    }
+    event.preventDefault();
+    if (event.repeat) return;
+    void window.screenViewer.sendInput({
+      type: 'keydown',
+      code: event.code,
+      ...modifierState(event),
+    });
+    return;
+  }
+  if (event.key === 'Escape' && isFullscreen)
+    void window.screenViewer.fullscreen(false);
+});
+
+window.addEventListener('keyup', (event) => {
+  if (!controlActive) return;
+  event.preventDefault();
+  void window.screenViewer.sendInput({
+    type: 'keyup',
+    code: event.code,
+    ...modifierState(event),
+  });
+});
+
+window.addEventListener('blur', () => {
+  if (controlActive) {
+    void window.screenViewer.sendInput({ type: 'release_all' }).catch(() => {});
+  }
+});
+
 fullscreen.addEventListener(
   'click',
   () => void window.screenViewer.fullscreen(!isFullscreen),
@@ -346,7 +535,3 @@ fullscreen.addEventListener(
 document
   .getElementById('close')
   .addEventListener('click', () => void window.screenViewer.close());
-document.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape' && isFullscreen)
-    void window.screenViewer.fullscreen(false);
-});

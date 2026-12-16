@@ -22,6 +22,40 @@ const findScreenSources = createScreenSourceFinder({
 const index = path.join(__dirname, '../../dist/index.html');
 const screenSender = createScreenStream(path.join(bundle, 'lanvory'));
 const screenViewer = createScreenStream(path.join(bundle, 'lanvory'));
+const screenInput = createScreenStream(path.join(bundle, 'lanvory'));
+const inputQueue = [];
+let pendingMovePayload = null;
+let inputInFlight = false;
+function drainInputQueue() {
+  if (inputInFlight) return;
+  const next = inputQueue.length > 0 ? inputQueue.shift() : pendingMovePayload;
+  if (!next) return;
+  if (next === pendingMovePayload) pendingMovePayload = null;
+  inputInFlight = true;
+  void screenInput
+    .request('input', next.payload)
+    .then(
+      (res) => next.resolve(res),
+      () => next.resolve(null),
+    )
+    .finally(() => {
+      inputInFlight = false;
+      drainInputQueue();
+    });
+}
+function queueScreenInput(payload) {
+  const type = payload?.input?.type;
+  return new Promise((resolve) => {
+    if (type === 'move') {
+      if (pendingMovePayload) pendingMovePayload.resolve({ ok: true });
+      pendingMovePayload = { payload, resolve };
+    } else {
+      if (inputQueue.length >= 64) inputQueue.shift()?.resolve(null);
+      inputQueue.push({ payload, resolve });
+    }
+    drainInputQueue();
+  });
+}
 const browserAccess = createBrowserAccess({
   readListener,
   readService: async (id) => {
@@ -358,12 +392,92 @@ if (!app.requestSingleInstanceLock()) {
     screenViewerWindow = createScreenViewer({
       pullFrame: (id, after) =>
         screenViewer.request('view', { id, after, wait: true }),
+      sendInput: (target, id, input) =>
+        queueScreenInput({ id, ...target, input }),
     });
     let screenCommands = 0;
-    ipcMain.handle('lanvory:screen-signaling', (event, action, command) => {
+    let inputControlModule;
+    let inputControlLoaded = false;
+    function getInputControl() {
+      if (process.platform !== 'darwin') return null;
+      if (!inputControlLoaded) {
+        inputControlLoaded = true;
+        try {
+          inputControlModule = require(path.join(bundle, 'input-control.node'));
+        } catch {
+          inputControlModule = null;
+        }
+      }
+      return inputControlModule;
+    }
+    let inputStreamChild = null;
+    function stopInputStream() {
+      if (inputStreamChild) {
+        try { inputStreamChild.kill(); } catch {}
+        inputStreamChild = null;
+      }
+      try { getInputControl()?.dispatchInput('', 'release_all'); } catch {}
+    }
+    function startInputStream() {
+      if (process.platform !== 'darwin' || inputStreamChild) return;
+      const addon = getInputControl();
+      if (!addon) return;
+      const child = spawn(path.join(bundle, 'lanvory'), ['screen-signaling', 'input-stream'], {
+        stdio: ['ignore', 'pipe', 'ignore'],
+      });
+      inputStreamChild = child;
+      let buf = '';
+      child.stdout.setEncoding('utf8');
+      child.stdout.on('data', (chunk) => {
+        buf += chunk;
+        let idx = buf.indexOf('\n');
+        while (idx !== -1) {
+          const line = buf.slice(0, idx).trim();
+          buf = buf.slice(idx + 1);
+          if (line) {
+            try {
+              const msg = JSON.parse(line);
+              const ev = msg?.event;
+              if (ev?.type) {
+                addon.dispatchInput(
+                  msg.sourceId || '',
+                  ev.type,
+                  ev.x ?? 0.5,
+                  ev.y ?? 0.5,
+                  ev.dx ?? 0,
+                  ev.dy ?? 0,
+                  ev.button || '',
+                  ev.code || '',
+                  Boolean(ev.shift),
+                  Boolean(ev.ctrl),
+                  Boolean(ev.alt),
+                  Boolean(ev.meta),
+                );
+              }
+            } catch {}
+          }
+          idx = buf.indexOf('\n');
+        }
+      });
+      child.on('exit', () => {
+        if (inputStreamChild === child) {
+          inputStreamChild = null;
+          try { addon.dispatchInput('', 'release_all'); } catch {}
+        }
+      });
+    }
+    ipcMain.handle('lanvory:screen-signaling', async (event, action, command) => {
       assertTrustedFrame(event);
-      if (!screenPreview || !['pending', 'send', 'decide', 'stop', 'view', 'native-start', 'native-stop'].includes(action)) return null;
+      if (!screenPreview || !['pending', 'send', 'decide', 'stop', 'view', 'native-start', 'native-stop', 'control-check', 'control-allow', 'input'].includes(action)) return null;
       if (action === 'send' && command?.signal?.action === 'frame') return screenSender.request(action, command);
+      if (action === 'input') return queueScreenInput(command);
+      if (action === 'control-check' && process.platform === 'darwin') {
+        const trusted = systemPreferences.isTrustedAccessibilityClient(Boolean(command?.prompt));
+        if (command?.openSettings) {
+          await shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility').catch(() => {});
+        }
+        return { accessibility: trusted };
+      }
       if (action === 'view') {
         if (screenViewerWindow.isOpen(command?.id)) {
           return {
@@ -387,7 +501,13 @@ if (!app.requestSingleInstanceLock()) {
           { timeout: p2pOffer ? 8500 : 3500, maxBuffer: 64 * 1024 }, (error, stdout) => {
             screenCommands--;
             if (error) return resolve(null);
-            try { resolve(JSON.parse(stdout)); } catch { resolve(null); }
+            let parsed = null;
+            try { parsed = JSON.parse(stdout); } catch { parsed = null; }
+            if (action === 'control-allow') {
+              if (parsed?.allowed) startInputStream();
+              else stopInputStream();
+            }
+            resolve(parsed);
           });
         child.stdin.on('error', () => {});
         child.stdin.end(input);
@@ -413,12 +533,15 @@ if (!app.requestSingleInstanceLock()) {
       assertTrustedFrame(event);
       if (!screenPreview || typeof active !== 'boolean') return;
       menuBar?.setScreenSharing(active);
-      if (!active) screenViewerWindow.reset();
+      if (!active) {
+        stopInputStream();
+        screenViewerWindow.reset();
+      }
     });
-    ipcMain.handle('lanvory:open-screen-viewer', (event, id) => {
+    ipcMain.handle('lanvory:open-screen-viewer', (event, id, target) => {
       assertTrustedFrame(event);
       if (!screenPreview || typeof id !== 'string' || !/^[a-f0-9]{32}$/.test(id)) return false;
-      screenViewerWindow.open(window, id);
+      screenViewerWindow.open(window, id, target);
       return true;
     });
     ipcMain.handle('lanvory:screen-preview-release', (event) => {
