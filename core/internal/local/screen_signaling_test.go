@@ -11,14 +11,50 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"lanvory.local/core/internal/media"
 	"lanvory.local/core/internal/screenshare"
 	"lanvory.local/core/internal/storage"
 )
+
+func TestScreenInputStreamSurvivesIdleWriteTimeout(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("remote input is supported on macOS")
+	}
+	controller := media.NewInputController()
+	server := httptest.NewUnstartedServer(WithScreenSignalingInput(
+		http.NotFoundHandler(), screenshare.New(), Device{}, t.TempDir(), nil, nil, controller,
+	))
+	server.Config.WriteTimeout = 250 * time.Millisecond
+	server.Start()
+	t.Cleanup(server.Close)
+
+	client := server.Client()
+	client.Timeout = 3 * time.Second
+	response, err := client.Get(server.URL + screenRoute + "/input-stream")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	time.Sleep(2 * server.Config.WriteTimeout)
+
+	controller.SetAllowed("session", "peer", "source", true)
+	if !controller.Send("peer", "session", screenshare.InputEvent{Type: "move"}) {
+		t.Fatal("authorized input rejected")
+	}
+	var dispatch media.InputDispatch
+	if err := json.NewDecoder(response.Body).Decode(&dispatch); err != nil {
+		t.Fatal(err)
+	}
+	if dispatch.SourceID != "source" || dispatch.Event.Type != "move" {
+		t.Fatalf("unexpected input: %+v", dispatch)
+	}
+}
 
 func TestScreenMediaWorkerReusesDaemonSocket(t *testing.T) {
 	dir, err := os.MkdirTemp("/tmp", "lanvory-media-")

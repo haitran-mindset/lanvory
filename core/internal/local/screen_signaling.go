@@ -91,13 +91,17 @@ func WithScreenSignalingInput(next http.Handler, manager *screenshare.Manager, d
 		defer cancel()
 		w.Header().Set("Content-Type", "application/x-ndjson")
 		w.Header().Set("Cache-Control", "no-store")
-		flusher, _ := w.(http.Flusher)
+		response := http.NewResponseController(w)
 		w.WriteHeader(http.StatusOK)
-		if flusher != nil {
-			flusher.Flush()
+		if err := response.Flush(); err != nil {
+			return
 		}
 		enc := json.NewEncoder(w)
 		for {
+			// The viewer can remain idle indefinitely. Bound each write separately.
+			if err := response.SetWriteDeadline(time.Time{}); err != nil {
+				return
+			}
 			select {
 			case <-r.Context().Done():
 				return
@@ -105,11 +109,14 @@ func WithScreenSignalingInput(next http.Handler, manager *screenshare.Manager, d
 				if !ok {
 					return
 				}
+				if err := response.SetWriteDeadline(time.Now().Add(3 * time.Second)); err != nil {
+					return
+				}
 				if err := enc.Encode(dispatch); err != nil {
 					return
 				}
-				if flusher != nil {
-					flusher.Flush()
+				if err := response.Flush(); err != nil {
+					return
 				}
 			}
 		}
