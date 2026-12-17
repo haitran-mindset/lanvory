@@ -59,6 +59,7 @@ type Request struct {
 	Still     bool        `json:"still,omitempty"`
 	Control   *bool       `json:"control,omitempty"`
 	Input     *InputEvent `json:"input,omitempty"`
+	NoAck     bool        `json:"noAck,omitempty"`
 }
 
 type Reply struct {

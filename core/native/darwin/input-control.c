@@ -119,6 +119,14 @@ static void release_all_buttons(void) {
     post_mouse(kCGEventOtherMouseUp, pt, kCGMouseButtonCenter);
     g_other_down = false;
   }
+  static const CGKeyCode mods[] = {0x38, 0x3C, 0x3B, 0x3E, 0x3A, 0x3D, 0x37, 0x36};
+  for (size_t i = 0; i < sizeof(mods) / sizeof(mods[0]); i++) {
+    CGEventRef kev = CGEventCreateKeyboardEvent(NULL, mods[i], false);
+    if (kev != NULL) {
+      CGEventPost(kCGHIDEventTap, kev);
+      CFRelease(kev);
+    }
+  }
 }
 
 static void read_utf8(napi_env env, napi_value val, char *buf, size_t cap) {

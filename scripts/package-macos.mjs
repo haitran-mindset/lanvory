@@ -76,7 +76,9 @@ for (const binary of packagedBinaries) await verifyArchitecture(binary);
 const identity = process.env.LANVORY_MAC_SIGN_IDENTITY || '-';
 const releases = path.join(repo, 'dist', 'macos');
 await mkdir(releases, { recursive: true });
-const output = await mkdtemp(path.join(releases, `${desktopManifest.version}-${arch}-`));
+const output = path.join(releases, `${desktopManifest.version}-${arch}`);
+await rm(output, { recursive: true, force: true });
+await mkdir(output, { recursive: true });
 const staging = await mkdtemp(path.join(os.tmpdir(), 'lanvory-packager-'));
 let successful = false;
 try {

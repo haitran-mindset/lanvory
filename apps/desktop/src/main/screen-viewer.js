@@ -10,11 +10,13 @@ const streamCodec = document.getElementById('stream-codec');
 const waiting = document.getElementById('waiting');
 const fullscreen = document.querySelector('#fullscreen');
 const controlToggle = document.querySelector('#control-toggle');
+const controlKeys = document.querySelector('#control-keys');
 const viewport = document.querySelector('#viewport');
 let isFullscreen = false;
 let controlAllowed = false;
 let controlActive = false;
 let lastMoveSent = 0;
+let lastMovePt = null;
 let latest;
 let drawing = false;
 let decodedBase;
@@ -357,6 +359,7 @@ function setControlActive(active) {
   if (next) {
     viewport?.focus();
   } else {
+    lastMovePt = null;
     void window.screenViewer.sendInput({ type: 'release_all' }).catch(() => {});
   }
 }
@@ -364,11 +367,23 @@ function setControlActive(active) {
 window.screenViewer.onControlState((allowed) => {
   controlAllowed = Boolean(allowed);
   if (controlToggle) controlToggle.hidden = !controlAllowed;
+  if (controlKeys) controlKeys.hidden = !controlAllowed;
   if (!controlAllowed && controlActive) setControlActive(false);
 });
 
 controlToggle?.addEventListener('click', () => {
   setControlActive(!controlActive);
+});
+
+controlKeys?.addEventListener('click', (event) => {
+  const btn = event.target.closest('[data-send-key]');
+  if (!btn || !controlAllowed) return;
+  if (!controlActive) setControlActive(true);
+  const code = btn.getAttribute('data-send-key');
+  const meta = btn.getAttribute('data-send-meta') === 'true';
+  void window.screenViewer.sendInput({ type: 'keydown', code, meta }).catch(() => {});
+  void window.screenViewer.sendInput({ type: 'keyup', code, meta }).catch(() => {});
+  viewport?.focus();
 });
 
 function activeMediaElement() {
@@ -428,7 +443,15 @@ viewport?.addEventListener('pointermove', (event) => {
   if (now - lastMoveSent < 16) return;
   const pt = normalizedPoint(event);
   if (!pt) return;
+  if (
+    lastMovePt &&
+    Math.abs(pt.x - lastMovePt.x) < 0.0002 &&
+    Math.abs(pt.y - lastMovePt.y) < 0.0002
+  ) {
+    return;
+  }
   lastMoveSent = now;
+  lastMovePt = pt;
   void window.screenViewer.sendInput({ type: 'move', x: pt.x, y: pt.y });
 });
 
@@ -500,7 +523,12 @@ window.addEventListener('keydown', (event) => {
       return;
     }
     event.preventDefault();
-    if (event.repeat) return;
+    if (
+      event.repeat &&
+      ['ShiftLeft', 'ShiftRight', 'ControlLeft', 'ControlRight', 'AltLeft', 'AltRight', 'MetaLeft', 'MetaRight'].includes(event.code)
+    ) {
+      return;
+    }
     void window.screenViewer.sendInput({
       type: 'keydown',
       code: event.code,

@@ -146,8 +146,10 @@ func (l *Listener) receiveScreenSignal(ctx context.Context, session *tls.Conn, r
 				_ = output.Encode(screenshare.Reply{State: "forbidden"})
 				return
 			}
-			if output.Encode(screenshare.Reply{State: "accepted", Answer: "ok", ControlAllowed: true}) != nil {
-				return
+			if !request.NoAck {
+				if output.Encode(screenshare.Reply{State: "accepted", Answer: "noack", ControlAllowed: true}) != nil {
+					return
+				}
 			}
 			streamID = request.ID
 			if session.SetDeadline(time.Now().Add(15*time.Second)) != nil {
@@ -190,10 +192,14 @@ type ScreenFrameStream struct {
 	id       string
 	index    int
 	binary   bool
+	noAck    bool
+	lastAck  time.Time
 }
 
 func (s *ScreenFrameStream) close() {
 	s.revision++
+	s.noAck = false
+	s.lastAck = time.Time{}
 	if s.timer != nil {
 		s.timer.Stop()
 		s.timer = nil
@@ -287,6 +293,11 @@ func (s *ScreenFrameStream) sendStream(ctx context.Context, adapter string, endp
 		s.close()
 		return screenshare.Reply{}, err
 	}
+	if request.Action == "input" && s.conn != nil && s.noAck && request.Input != nil &&
+		(request.Input.Type == "move" || request.Input.Type == "scroll") &&
+		time.Since(s.lastAck) < 500*time.Millisecond {
+		request.NoAck = true
+	}
 	var writeErr error
 	if request.Binary {
 		writeErr = writeScreenFrame(s.conn, request)
@@ -296,6 +307,9 @@ func (s *ScreenFrameStream) sendStream(ctx context.Context, adapter string, endp
 	if writeErr != nil {
 		s.close()
 		return screenshare.Reply{}, writeErr
+	}
+	if request.NoAck {
+		return screenshare.Reply{State: "accepted", Answer: "noack", ControlAllowed: true}, nil
 	}
 	var reply screenshare.Reply
 	if !s.input.Scan() || json.Unmarshal(s.input.Bytes(), &reply) != nil {
@@ -308,6 +322,10 @@ func (s *ScreenFrameStream) sendStream(ctx context.Context, adapter string, endp
 	var err error
 	if request.Action == "input" && reply.State == "accepted" {
 		err = nil
+		s.lastAck = time.Now()
+		if reply.Answer == "noack" {
+			s.noAck = true
+		}
 	} else {
 		reply, err = checkedScreenReply(reply)
 	}

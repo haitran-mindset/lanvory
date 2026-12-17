@@ -69,6 +69,18 @@ button:focus-visible {
   outline: 2px solid #53e89a;
   outline-offset: 2px;
 }
+#control-keys {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+#control-keys[hidden] {
+  display: none;
+}
+.control-key-btn {
+  padding: 4px 8px;
+  font-size: 12px;
+}
 main {
   display: grid;
   place-items: center;

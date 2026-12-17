@@ -21,19 +21,66 @@ const findScreenSources = createScreenSourceFinder({
 });
 const index = path.join(__dirname, '../../dist/index.html');
 const screenSender = createScreenStream(path.join(bundle, 'lanvory'));
-const screenViewer = createScreenStream(path.join(bundle, 'lanvory'));
-const screenInput = createScreenStream(path.join(bundle, 'lanvory'));
+const daemonMediaAgent = new http.Agent({ keepAlive: true, maxSockets: 4 });
+function daemonSocketPath() {
+  const stateDir = process.env.LANVORY_STATE_DIR || path.join(app.getPath('home'), '.lanvory');
+  return path.join(stateDir, 'daemon.sock');
+}
+function postDaemonJson(routePath, payload, timeoutMs = 2500) {
+  return new Promise((resolve) => {
+    const body = JSON.stringify(payload ?? {});
+    const req = http.request(
+      {
+        socketPath: daemonSocketPath(),
+        agent: daemonMediaAgent,
+        path: routePath,
+        method: 'POST',
+        timeout: timeoutMs,
+        headers: {
+          'Content-Type': 'application/json',
+          'Content-Length': Buffer.byteLength(body),
+        },
+      },
+      (res) => {
+        const chunks = [];
+        res.on('data', (c) => chunks.push(c));
+        res.on('end', () => {
+          if (res.statusCode >= 400) return resolve(null);
+          try {
+            resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+          } catch {
+            resolve(null);
+          }
+        });
+      },
+    );
+    req.on('timeout', () => {
+      req.destroy();
+      resolve(null);
+    });
+    req.on('error', () => resolve(null));
+    req.end(body);
+  });
+}
 const inputQueue = [];
 let pendingMovePayload = null;
+let pendingScrollPayload = null;
 let inputInFlight = false;
 function drainInputQueue() {
   if (inputInFlight) return;
-  const next = inputQueue.length > 0 ? inputQueue.shift() : pendingMovePayload;
+  let next = null;
+  if (inputQueue.length > 0) {
+    next = inputQueue.shift();
+  } else if (pendingScrollPayload) {
+    next = pendingScrollPayload;
+    pendingScrollPayload = null;
+  } else if (pendingMovePayload) {
+    next = pendingMovePayload;
+    pendingMovePayload = null;
+  }
   if (!next) return;
-  if (next === pendingMovePayload) pendingMovePayload = null;
   inputInFlight = true;
-  void screenInput
-    .request('input', next.payload)
+  void postDaemonJson('/v1/screen-signaling/input', next.payload, 2500)
     .then(
       (res) => next.resolve(res),
       () => next.resolve(null),
@@ -49,6 +96,19 @@ function queueScreenInput(payload) {
     if (type === 'move') {
       if (pendingMovePayload) pendingMovePayload.resolve({ ok: true });
       pendingMovePayload = { payload, resolve };
+    } else if (type === 'scroll') {
+      if (pendingScrollPayload) {
+        const prev = pendingScrollPayload.payload.input;
+        const nextDx = Math.max(-240, Math.min(240, (prev.dx || 0) + (payload.input.dx || 0)));
+        const nextDy = Math.max(-240, Math.min(240, (prev.dy || 0) + (payload.input.dy || 0)));
+        pendingScrollPayload.resolve({ ok: true });
+        pendingScrollPayload = {
+          payload: { ...payload, input: { ...payload.input, dx: nextDx, dy: nextDy } },
+          resolve,
+        };
+      } else {
+        pendingScrollPayload = { payload, resolve };
+      }
     } else {
       if (inputQueue.length >= 64) inputQueue.shift()?.resolve(null);
       inputQueue.push({ payload, resolve });
@@ -391,7 +451,7 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(async () => {
     screenViewerWindow = createScreenViewer({
       pullFrame: (id, after) =>
-        screenViewer.request('view', { id, after, wait: true }),
+        postDaemonJson('/v1/screen-signaling/view', { id, after, wait: true }, 3500),
       sendInput: (target, id, input) =>
         queueScreenInput({ id, ...target, input }),
     });
@@ -410,59 +470,95 @@ if (!app.requestSingleInstanceLock()) {
       }
       return inputControlModule;
     }
-    let inputStreamChild = null;
+    let inputStreamReq = null;
+    let controlDesired = false;
+    let inputStreamRetry = null;
     function stopInputStream() {
-      if (inputStreamChild) {
-        try { inputStreamChild.kill(); } catch {}
-        inputStreamChild = null;
+      controlDesired = false;
+      if (inputStreamRetry) {
+        clearTimeout(inputStreamRetry);
+        inputStreamRetry = null;
+      }
+      if (inputStreamReq) {
+        try { inputStreamReq.destroy(); } catch {}
+        inputStreamReq = null;
       }
       try { getInputControl()?.dispatchInput('', 'release_all'); } catch {}
     }
+    function scheduleInputStreamRetry() {
+      if (!controlDesired || inputStreamRetry || inputStreamReq) return;
+      inputStreamRetry = setTimeout(() => {
+        inputStreamRetry = null;
+        if (controlDesired) startInputStream();
+      }, 500);
+    }
     function startInputStream() {
-      if (process.platform !== 'darwin' || inputStreamChild) return;
+      controlDesired = true;
+      if (process.platform !== 'darwin' || inputStreamReq) return;
       const addon = getInputControl();
       if (!addon) return;
-      const child = spawn(path.join(bundle, 'lanvory'), ['screen-signaling', 'input-stream'], {
-        stdio: ['ignore', 'pipe', 'ignore'],
-      });
-      inputStreamChild = child;
-      let buf = '';
-      child.stdout.setEncoding('utf8');
-      child.stdout.on('data', (chunk) => {
-        buf += chunk;
-        let idx = buf.indexOf('\n');
-        while (idx !== -1) {
-          const line = buf.slice(0, idx).trim();
-          buf = buf.slice(idx + 1);
-          if (line) {
-            try {
-              const msg = JSON.parse(line);
-              const ev = msg?.event;
-              if (ev?.type) {
-                addon.dispatchInput(
-                  msg.sourceId || '',
-                  ev.type,
-                  ev.x ?? 0.5,
-                  ev.y ?? 0.5,
-                  ev.dx ?? 0,
-                  ev.dy ?? 0,
-                  ev.button || '',
-                  ev.code || '',
-                  Boolean(ev.shift),
-                  Boolean(ev.ctrl),
-                  Boolean(ev.alt),
-                  Boolean(ev.meta),
-                );
-              }
-            } catch {}
+      const req = http.get(
+        {
+          socketPath: daemonSocketPath(),
+          path: '/v1/screen-signaling/input-stream',
+        },
+        (res) => {
+          if (res.statusCode !== 200) {
+            res.resume();
+            if (inputStreamReq === req) {
+              inputStreamReq = null;
+              scheduleInputStreamRetry();
+            }
+            return;
           }
-          idx = buf.indexOf('\n');
-        }
-      });
-      child.on('exit', () => {
-        if (inputStreamChild === child) {
-          inputStreamChild = null;
+          let buf = '';
+          res.setEncoding('utf8');
+          res.on('data', (chunk) => {
+            buf += chunk;
+            let idx = buf.indexOf('\n');
+            while (idx !== -1) {
+              const line = buf.slice(0, idx).trim();
+              buf = buf.slice(idx + 1);
+              if (line) {
+                try {
+                  const msg = JSON.parse(line);
+                  const ev = msg?.event;
+                  if (ev?.type) {
+                    addon.dispatchInput(
+                      msg.sourceId || '',
+                      ev.type,
+                      ev.x ?? 0.5,
+                      ev.y ?? 0.5,
+                      ev.dx ?? 0,
+                      ev.dy ?? 0,
+                      ev.button || '',
+                      ev.code || '',
+                      Boolean(ev.shift),
+                      Boolean(ev.ctrl),
+                      Boolean(ev.alt),
+                      Boolean(ev.meta),
+                    );
+                  }
+                } catch {}
+              }
+              idx = buf.indexOf('\n');
+            }
+          });
+          res.on('end', () => {
+            if (inputStreamReq === req) {
+              inputStreamReq = null;
+              try { addon.dispatchInput('', 'release_all'); } catch {}
+              scheduleInputStreamRetry();
+            }
+          });
+        },
+      );
+      inputStreamReq = req;
+      req.on('error', () => {
+        if (inputStreamReq === req) {
+          inputStreamReq = null;
           try { addon.dispatchInput('', 'release_all'); } catch {}
+          scheduleInputStreamRetry();
         }
       });
     }
@@ -487,7 +583,7 @@ if (!app.requestSingleInstanceLock()) {
             wait: false,
           };
         }
-        return screenViewer.request(action, command).then((reply) => {
+        return postDaemonJson('/v1/screen-signaling/view', command, 3500).then((reply) => {
           screenViewerWindow.update(command?.id, reply);
           return reply;
         });

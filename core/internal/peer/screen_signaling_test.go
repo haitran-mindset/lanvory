@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/netip"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -269,6 +270,7 @@ func TestScreenInputStream(t *testing.T) {
 	viewerPin := Fingerprint(sha256.Sum256(viewerPublic)).String()
 	var allowed atomic.Bool
 	var received []screenshare.InputEvent
+	var recvMu sync.Mutex
 	listener := &Listener{
 		name: "lo0", index: 0, source: netip.MustParseAddr("127.0.0.1"), config: config,
 		trusted:   func(pin string) (bool, error) { return pin == viewerPin, nil },
@@ -279,7 +281,9 @@ func TestScreenInputStream(t *testing.T) {
 		if !allowed.Load() || peer != viewerPin || id != "session-1" {
 			return false
 		}
+		recvMu.Lock()
 		received = append(received, ev)
+		recvMu.Unlock()
 		return true
 	})
 
@@ -317,7 +321,7 @@ func TestScreenInputStream(t *testing.T) {
 		t.Fatal("expected error when remote control is disabled")
 	}
 
-	// Allowed returns accepted + ControlAllowed: true and delivers multiple events
+	// Allowed returns accepted + ControlAllowed: true and delivers pipelined + discrete events
 	allowed.Store(true)
 	reply, err := stream.SendInput(context.Background(), "p2p", endpoint, serverPin, viewerKey, "session-1", screenshare.InputEvent{
 		Type: "move", X: 0.4, Y: 0.6,
@@ -326,12 +330,31 @@ func TestScreenInputStream(t *testing.T) {
 		t.Fatalf("unexpected move reply: %+v err=%v", reply, err)
 	}
 	reply, err = stream.SendInput(context.Background(), "p2p", endpoint, serverPin, viewerKey, "session-1", screenshare.InputEvent{
-		Type: "down", Button: "left", X: 0.4, Y: 0.6,
+		Type: "move", X: 0.5, Y: 0.5,
+	}, nil, hasEndpoint)
+	if err != nil || reply.State != "accepted" || !reply.ControlAllowed {
+		t.Fatalf("unexpected pipelined move reply: %+v err=%v", reply, err)
+	}
+	reply, err = stream.SendInput(context.Background(), "p2p", endpoint, serverPin, viewerKey, "session-1", screenshare.InputEvent{
+		Type: "scroll", DX: 0, DY: -24,
+	}, nil, hasEndpoint)
+	if err != nil || reply.State != "accepted" || !reply.ControlAllowed {
+		t.Fatalf("unexpected pipelined scroll reply: %+v err=%v", reply, err)
+	}
+	reply, err = stream.SendInput(context.Background(), "p2p", endpoint, serverPin, viewerKey, "session-1", screenshare.InputEvent{
+		Type: "down", Button: "left", X: 0.5, Y: 0.5,
 	}, nil, hasEndpoint)
 	if err != nil || reply.State != "accepted" || !reply.ControlAllowed {
 		t.Fatalf("unexpected down reply: %+v err=%v", reply, err)
 	}
-	if len(received) != 2 || received[0].Type != "move" || received[1].Type != "down" {
-		t.Fatalf("unexpected received events: %+v", received)
+	recvMu.Lock()
+	gotLen := len(received)
+	got0, got1, got2, got3 := "", "", "", ""
+	if gotLen == 4 {
+		got0, got1, got2, got3 = received[0].Type, received[1].Type, received[2].Type, received[3].Type
+	}
+	recvMu.Unlock()
+	if gotLen != 4 || got0 != "move" || got1 != "move" || got2 != "scroll" || got3 != "down" {
+		t.Fatalf("unexpected received events len=%d (%s,%s,%s,%s)", gotLen, got0, got1, got2, got3)
 	}
 }
